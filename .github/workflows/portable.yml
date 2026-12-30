@@ -42,6 +42,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           npm ci --ignore-scripts --no-audit
           npm test
+          node unity/test-workspace.cjs
           python tests/portable.py
           "PYTHON=$((Get-Command python).Source)" >> $env:GITHUB_ENV
           $chrome = if ($IsWindows) { "$env:ProgramFiles/Google/Chrome/Application/chrome.exe" } else { '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }

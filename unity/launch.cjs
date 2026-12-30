@@ -50,21 +50,28 @@ function windowsWorkspace(home,create){
  $pending.Push($root)
  while ($pending.Count) {
    $path = $pending.Pop()
-   $item = Get-Item -LiteralPath $path -Force
-   if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in workspace' }
-   $acl = Get-Acl -LiteralPath $path
+   $flags = [IO.File]::GetAttributes($path)
+   if ($flags -band [IO.FileAttributes]::ReparsePoint) { throw 'Reparse point in workspace' }
+   $directory = $flags -band [IO.FileAttributes]::Directory
+   if ($directory) {
+     $acl = [IO.Directory]::GetAccessControl($path)
+   } else {
+     $acl = [IO.File]::GetAccessControl($path)
+   }
    $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or !$rules.Count) { throw 'Unowned workspace' }
    foreach ($rule in $rules) {
      if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($sid.Value,'S-1-5-18','S-1-5-32-544')) { throw 'Shared workspace' }
    }
-   if ($item.PSIsContainer) {
+   if ($directory) {
      foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($path)) { $pending.Push($entry) }
    }
  }
- Write-Output 'private-workspace'`
+ [Console]::WriteLine('private-workspace')`
+ // Never pass PowerShell 7's module search path to the Windows PowerShell 5 host.
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toLowerCase()!=='psmodulepath'))
  const result=cp.execFileSync(system32('WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-Command',script],{
-   windowsHide:true,timeout:15000,encoding:'utf8',env:{...process.env,WAYZ_ROOT:home,WAYZ_CREATE:create?'1':'0'}
+   windowsHide:true,timeout:15000,encoding:'utf8',env:{...env,WAYZ_ROOT:home,WAYZ_CREATE:create?'1':'0'}
  })
  if(result.trim()!=='private-workspace')throw Error('Could not confirm workspace ownership')
 }

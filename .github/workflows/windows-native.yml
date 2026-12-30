@@ -35,6 +35,8 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
+      - name: Verify a private native workspace before building
+        run: node app/unity/test-workspace.cjs
       - name: Verify the Windows bootstrap
         env:
           GH_TOKEN: ${{ github.token }}
