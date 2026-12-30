@@ -7,8 +7,21 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+
+class OfflineStartup(unittest.TestCase):
+    def test_loopback_binds_without_name_resolution(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"AGENTWAYZ_HOME": home}), \
+                mock.patch.object(sys, "path", [str(ROOT), *sys.path]), \
+                mock.patch("socket.getfqdn", side_effect=AssertionError("Unexpected DNS lookup")):
+            from agentwayz import live, server
+            with server.LoopbackServer(0, live.View) as httpd:
+                self.assertEqual(httpd.server_name, "127.0.0.1")
+                self.assertGreater(httpd.server_port, 0)
+                self.assertEqual(httpd.socket.getsockname(), (httpd.server_name, httpd.server_port))
+
 
 class Drive(unittest.TestCase):
     def setUp(self):

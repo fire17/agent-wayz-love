@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 import secrets
+import socketserver
 import sys
 import threading
 import time
@@ -15,6 +16,19 @@ from pathlib import Path
 
 from . import board, costs, crew, follow, guides, harness, history, launch, minds, planner, voice, watch, eyes
 from . import activity, captions, landmarks, atlas, continuity, director
+
+class LoopbackServer(http.server.ThreadingHTTPServer):
+    """Serve this computer only, even when its name service is unavailable."""
+
+    def __init__(self, port, handler):
+        super().__init__(("127.0.0.1", port), handler)
+
+    def server_bind(self):
+        # HTTPServer's default bind performs a blocking reverse DNS lookup.
+        # The map uses its numeric loopback address for every URL and origin.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
 
 PAGE = Path(os.environ.get("WAYZ_PAGE") or Path(__file__).with_name("page"))
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".ttf": "font/ttf"}
@@ -592,7 +606,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def serve(port: int = 8390) -> None:
     global APP
     try:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server = LoopbackServer(port, Handler)
     except OSError:
         raise board.Refused(f"something else is on port {port} already. wayz start finds a free one, or the page that is open already") from None
     server.daemon_threads = True

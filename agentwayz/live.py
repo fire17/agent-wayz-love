@@ -1,5 +1,4 @@
 """Foreground mirror of one authorized drive. Journal and camera writes use the normal local handler."""
-from http.server import ThreadingHTTPServer
 import json
 import secrets
 import time
@@ -78,7 +77,7 @@ def display(mid, show, incoming):
             raise board.Refused("Open this map from the owning conversation")
         engine.story(server.PAGE)
         server.APP = types.SimpleNamespace(key=secrets.token_hex(20), following=True, look_at=lambda *a: None)
-        with ThreadingHTTPServer(("127.0.0.1", 0), View) as httpd:
+        with server.LoopbackServer(0, View) as httpd:
             httpd.mid = mid
             origin = "http://127.0.0.1:" + str(httpd.server_port)
             url = origin + "/" + ("?incoming=1" if incoming else "") + "#streets/live/" + mid

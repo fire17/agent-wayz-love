@@ -19,10 +19,16 @@ const cmd = (args, input) => {
 async function start(args) {
   const child = spawn(python,['-X','utf8','wayz.py',...args,'--no-open'],{...opts,stdio:['ignore','pipe','inherit']})
   const lines = createInterface({input:child.stdout})
-  const timer = setTimeout(()=>child.kill(),30000)
+  const started = Date.now()
+  let expired = false
+  const timer = setTimeout(()=>{ expired = true; child.kill() },30000)
   try {
-    const [url] = await Promise.race([once(lines,'line'),once(child,'exit').then(([code])=>{throw Error('start failed '+code)})])
+    const [url] = await Promise.race([once(lines,'line'),once(child,'exit').then(([code,signal])=>{
+      const reason = expired ? 'startup timeout' : 'exit '+(signal||code)
+      throw Error(args[0]+' '+reason+' before the local URL was ready')
+    })])
     assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\//)
+    console.log(args[0], 'listening after', Date.now()-started, 'ms')
     return {child,url}
   } finally {clearTimeout(timer)}
 }
