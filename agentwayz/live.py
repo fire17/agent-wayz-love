@@ -3,7 +3,6 @@ import json
 import secrets
 import time
 import types
-import webbrowser
 
 from . import view_receipt
 
@@ -101,5 +100,6 @@ def display(mid, show, incoming, *, observer=None):
             else:
                 print(url, flush=True)
             if show:
-                webbrowser.open(url)
+                from .onboarding import show as open_default
+                open_default(mid, {"url":url}, True)
             httpd.serve_forever()

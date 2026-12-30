@@ -13,3 +13,5 @@ unity/unity-host
 unity/unity-profile
 checks/
 playwright-report/
+
+/native/bin/

@@ -1,0 +1,66 @@
+namespace render
+
+priv fn png_word(bytes: [u8], offset: u64) -> u32 {
+    (bytes[offset].to_u32()<<24) | (bytes[offset+1].to_u32()<<16) | (bytes[offset+2].to_u32()<<8) | bytes[offset+3].to_u32()
+}
+
+test "PNG has the right size, chunk CRCs, and independently readable RGB rows" {
+    let c = Canvas.new(2,2,0x123456)
+    c.rect(1,0,1,1,0,0xfefdfc)
+    c.rect(0,1,1,1,0,0x0a8081)
+    let out = c.png()
+    let data = out.view_of()
+    assert data[0..8].eq(b"\x89PNG\r\n\x1a\n")
+    assert data[12..16].eq(b"IHDR") && png_word(data,16) == 2 && png_word(data,20) == 2
+    let offset = 8u64
+    while offset < data.len() {
+        let end = offset + 8 + png_word(data,offset).to_u64()
+        assert std.hash.crc32(data[offset+4..end]) == png_word(data,end)
+        offset = end+4
+    }
+    assert offset == data.len()
+    assert data[37..41].eq(b"IDAT")
+    let stream = data[41..41+png_word(data,33).to_u64()]
+    let raw = std.compress.deflate.inflate_zlib(stream,std.compress.deflate.Options.default()) ?? Vec.new<u8>()
+    assert raw[..].eq(b"\x00\x12\x34\x56\xfe\xfd\xfc\x00\x0a\x80\x81\x12\x34\x56")
+}
+
+test "Stroke geometry is clipped, antialiased and rounded at both ends" {
+    let c = Canvas.new(16,16,0xffffff)
+    c.line(-24,4,8,4,4,0x112233)
+    assert c.pixels[64] == 0x112233
+    assert c.pixels[66] == 0x112233
+    assert c.pixels[64+10] == 0xffffff
+    assert c.pixels[32+9] != 0xffffff && c.pixels[32+9] != 0x112233
+    c.dot(16,16,4,0x101010)
+    assert c.pixels[255] == 0x101010
+    c.rect(-30,-30,100,100,0,0x101010)
+    for i in 0..256 { assert c.pixels[i] == 0x101010 }
+}
+
+test "Hebrew word order keeps numbers, punctuation and Latin runs readable" {
+    let ordered = label_order("אב 123 (Go) גד")
+    let visual = "דג (Go) 123 בא"
+    let i = 0u64
+    for code: u32 in visual.chars() {
+        assert ordered[i] == code
+        i += 1
+    }
+    assert i == ordered.len()
+    let c = Canvas.new(160,24,0xffffff)
+    c.text(0,0,16,"מפת עבודה",0x123456)
+    let ink = 0u64
+    for n in 0..c.pixels.len() {
+        if c.pixels[n] != 0xffffff { ink += 1 }
+    }
+    assert ink > 150
+    assert c.measure(17,"א") == c.measure(17,"אֵ")
+}
+
+test "Typeface advance and contour storage stay synchronized" {
+    let bytes = std.bytes.Bytes.new()
+    for i in 0..8290 {
+        rubik_outline(i.to_u32(),mut bytes)
+        assert bytes.byte(0).to_i32() == rubik_advance(i.to_u32())
+    }
+}

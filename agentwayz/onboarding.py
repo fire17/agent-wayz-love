@@ -276,11 +276,65 @@ def show(mid, running, new):
                     opened = True
             else:
                 opened = browser.open(running["url"])
+        elif sys.platform == "darwin":
+            # Launch Services uses the user's default handler for HTTP.
+            opened = subprocess.run(["/usr/bin/open", running["url"]], timeout=5,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        elif os.name == "nt":
+            os.startfile(running["url"])
+            opened = True
         else:
             opened = webbrowser.open(running["url"])
-    except (webbrowser.Error, OSError):
+    except (webbrowser.Error, OSError, subprocess.TimeoutExpired):
         opened = False
     return "requested" if opened else "unavailable"
+
+
+def native_tool(name):
+    return ROOT / "native" / "bin" / (name + (".exe" if os.name == "nt" else ""))
+
+
+def native_args(mid, focus=None):
+    return [str(home(mid) / "maps" / (mid + ".jsonl")), *([focus] if focus else [])]
+
+
+def native_capture(mid, focus=None):
+    """Love reads the journal directly, including when the listener is offline."""
+    exe = native_tool("wayz-render")
+    if not exe.is_file():
+        return None, None, "Native renderer missing. Use the native bundle or build native/render."
+    journal, *rest = native_args(mid, focus)
+    try:
+        with serial("preview-"+mid), tempfile.TemporaryDirectory(dir=home(mid)) as tmp:
+            target = Path(tmp) / "map.png"
+            call = subprocess.run([str(exe), journal, str(target), *rest], stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15)
+            rev = call.stdout.strip()
+            if call.returncode == 5:
+                return None, None, "Unknown stop. Use an ID from this map."
+            if call.returncode or not rev.isdigit() or not target.is_file():
+                return None, None, "Love could not read a complete journal or publish the image."
+            target.chmod(0o600)
+            final = home(mid) / "native-preview.png"
+            follow.durable(target, final)
+            return str(final), int(rev), None
+    except (OSError, subprocess.TimeoutExpired):
+        return None, None, "Native snapshot unavailable. Check the matching platform bundle."
+
+
+def image_after(args):
+    # Keep stdout machine-readable. Only take an image after a successful
+    # operation on an owned map; never retry an edit to retry a preview.
+    from . import coach
+    mid = args[1]
+    state = owner(mid)
+    with follow.scoped(mid):
+        coach.active(mid,state)
+    image, revision, warning = native_capture(mid)
+    if image:
+        mark(mid,"snapshot",revision)
+    print(json.dumps(dict(snapshot=image, revision=revision, warning=warning, engine="native")),
+          file=sys.stderr, flush=True)
 
 
 def capture(mid, current):
@@ -347,12 +401,14 @@ def emit(data, machine=False, welcome=False):
     else:
         print(f"Saved map {mid} · server offline")
     if data.get("snapshot"):
-        print(f"Inspect this private render · {data['snapshot']}")
+        print(f"Inspect this private {data['snapshot_engine']} render · {data['snapshot']}")
+    if data.get("window_requested"):
+        print("Native window requested. A browser receipt only describes the web view.")
     if data.get("browser_request") == "unavailable":
         print("Browser did not open. Use the URL above.")
     if data.get("warning"):
         print(data["warning"])
-    if data["server"] and not data["visible"] and welcome:
+    if data["server"] and not data["visible"] and welcome and data.get("browser_request"):
         print("Open or inspect the URL now. Run " + launcher() + " check " + mid + " --require-view to verify the visible tab.")
     pending = len(set(g["incoming"] + g["ungrouped"] + g["planning"]))
     count = len(g["stops"])
@@ -414,8 +470,16 @@ def parse(args):
         source.add_argument("--stdin", action="store_true")
         source.add_argument("--prompt",action="store_true",help="Ask for a real request or existing map ID")
         parser.add_argument("--session")
-        parser.add_argument("--no-open", action="store_true")
+        show_as = parser.add_mutually_exclusive_group()
+        show_as.add_argument("--no-open", action="store_true")
+        show_as.add_argument("--headless", action="store_true", help="Return a Love image without opening any window")
+        show_as.add_argument("--native", action="store_true", help="Launch the native journal viewer")
         parser.add_argument("--no-snapshot", action="store_true")
+    if args[0] == "snapshot":
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--web", action="store_true", help="Render the full web UI offscreen")
+        mode.add_argument("--native", action="store_true", help="Read the journal directly without a browser")
+        parser.add_argument("--focus", metavar="STOP")
     if args[0] == "check":
         parser.add_argument("--require-view",action="store_true")
     if args[0] == "plan":
@@ -436,7 +500,11 @@ def run(args):
             raise board.Refused("Use start.")
         return serve(args[1],args[2])
     opts = parse(args)
-    if not shutil.which("node") and action not in ("stop",):
+    if action == "snapshot" and opts.web and opts.focus:
+        raise board.Refused("--focus is for a native image.")
+    if action == "start" and opts.headless and opts.no_snapshot:
+        raise board.Refused("Use --no-open to skip both the window and the preview.")
+    if not shutil.which("node") and action not in ("stop","snapshot"):
         raise board.Refused("Use the portable Wayz.cmd package or install Node.js 22+.")
     if action=="start" and opts.prompt:
         if opts.map or opts.json:
@@ -472,21 +540,37 @@ def run(args):
     if action=="plan":
         coach.plan(mid,opts)
     opening = action=="start"
-    warning = image = opened = None
-    started = False
+    warning = image = opened = image_rev = engine = None
+    started = window = False
     if opening or action == "snapshot":
         with follow.scoped(mid):
             coach.active(mid,state)
         if opening:
             running, started = connect(mid)
-            if not opts.no_open:
+            if opts.native:
+                try:
+                    detached([str(native_tool("wayz-window")), *native_args(mid)])
+                    window = True
+                except OSError:
+                    raise board.Refused(f"Native window unavailable. Map {mid} is saved. Use the matching platform bundle.") from None
+            elif not opts.no_open and not opts.headless:
                 opened = show(mid,running,started)
         else:
             running = probe(mid)
-            if not running:
-                raise board.Refused(f"Reconnect with start {mid} before taking a snapshot.")
         if not opening or (not opts.no_open and not opts.no_snapshot):
-            image, warning = capture(mid,running)
+            focus = getattr(opts,"focus",None)
+            native = opts.native or focus or getattr(opts,"headless",False) or (
+                not getattr(opts,"web",False) and native_tool("wayz-render").is_file())
+            if native:
+                engine = "native"
+                image, image_rev, warning = native_capture(mid,focus)
+                if warning:
+                    mark(mid,"snapshot_failed",phase="native render")
+            else:
+                if not running:
+                    raise board.Refused(f"Use the native bundle offline or reconnect with start {mid} for a web image.")
+                engine = "web"
+                image, warning = capture(mid,running)
         if opened=="requested":
             deadline = time.monotonic()+2
             while time.monotonic()<deadline and not fresh(probe(mid)):
@@ -499,12 +583,16 @@ def run(args):
             data = status(mid)
         if not data["visible"]:
             data.update(next="Open the exact URL in a visible tab and return to Live.", command=f"{launcher()} start {mid}")
-    data.update(created=created, started=started, browser_request=opened, snapshot=image, warning=warning)
+    if image_rev is not None and image_rev != data["guide"]["revision"]:
+        warning = "New activity arrived during rendering. Take another snapshot for the latest revision."
+    data.update(created=created, started=started, browser_request=opened, window_requested=window,
+                snapshot=image, snapshot_revision=image_rev, snapshot_engine=engine, warning=warning)
     mark(mid, "guide", data["guide"]["revision"])
     if image:
-        mark(mid, "snapshot")
+        mark(mid, "snapshot", image_rev)
     emit(data, opts.json, welcome=opening)
-    if (action=="snapshot" and not image) or not data["server"] or (
+    if (action=="snapshot" and not image) or (opening and opts.headless and not image) or (
+            action!="snapshot" and not data["server"]) or (
             getattr(opts, "require_view", False) and not data["visible"]):
         raise SystemExit(2)
 

@@ -1,0 +1,53 @@
+namespace viewer
+
+test "Only an absolute executable may supply its bundled example" {
+    assert sample_path("") == ""
+    assert sample_path("wayz-window") == ""
+    assert sample_path("./wayz-window") == ""
+    if std.os.windows() {
+        assert sample_path("C:\\Wayz\\wayz-window.exe") == "C:\\Wayz\\example.jsonl"
+    } else {
+        assert sample_path("/tmp/App Name/Wayz") == "/tmp/App Name/example.jsonl"
+    }
+}
+
+test "Camera preserves aspect ratio, clamps pan, and recenters at fit" {
+    let size = fit(400.0, 200.0, 200.0, 200.0)
+    assert size.w == 200.0 && size.h == 100.0
+    let camera = Camera {}
+    camera.scale(2.0)
+    camera.pan(50.0, -200.0, size)
+    assert camera.x == 0.25 && camera.y == 1.0
+    camera.scale(10.0)
+    assert camera.zoom == 8.0
+    camera.scale(0.01)
+    assert camera.zoom == 1.0 && camera.x == 0.5 && camera.y == 0.5
+}
+
+test "Each canvas pixel becomes one opaque RGBA pixel" {
+    let frame = render.Canvas.new(2, 1, 0x1245cd)
+    let pixels = rgba(frame)
+    assert pixels.len() == 8
+    assert pixels[0] == 18u8 && pixels[1] == 69u8 && pixels[2] == 205u8 && pixels[3] == 255u8
+}
+
+test "Pick only selects stations in the visible revision and steps wrap" {
+    let text = "{\"n\":1,\"o\":{\"op\":\"map\",\"title\":\"Journey\"}}\n"
+    text.push("{\"n\":2,\"o\":{\"op\":\"place\",\"id\":\"a\",\"title\":\"First\"}}\n")
+    text.push("{\"n\":3,\"o\":{\"op\":\"place\",\"id\":\"b\",\"title\":\"Second\"}}\n")
+    let .Some(route) = render.decode(text) else { assert false; return }
+    let p = Seek.Pick { x: render.stop_x(1,2).to_f32(), y: render.lane_y(1,2).to_f32() }
+    assert select(route, "a", p, 3) == "b"
+    assert select(route, "a", p, 2) == "a"
+    assert select(route, "a", .Previous, 3) == "b"
+    assert select(route, "b", .Next, 3) == "a"
+    assert select(route, "b", .Follow, 3) == ""
+    assert select(route, "missing", .Stay, 3) == ""
+}
+
+test "Click location accounts for zoom, pan, toolbar and letterboxing" {
+    let s = MapView { width: 400.0, height: BAR + 300.0, iw: 800.0, ih: 400.0,
+        camera: Camera { zoom: 2.0, x: 0.25, y: 0.5 } }
+    let .Pick { x, y } = pick(s, 100.0, BAR + 150.0) else { assert false; return }
+    assert x == 200.0 && y == 200.0
+}

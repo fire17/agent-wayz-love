@@ -1,0 +1,42 @@
+namespace viewer
+
+@derive(Copy)
+pub enum Seek { Stay, Previous, Next, Follow, Pick { x: f32, y: f32 } }
+
+/// Resolve in the same coordinate space and selection order as the renderer.
+/// A click recorded before the data changed must never select a different stop.
+pub fn select(route: render.Route, current: str, seek: Seek, displayed: u64) -> str {
+    if route.stops.len() == 0 || seek is .Follow { return "" }
+    let valid = current == "" || render.index_for(route, current) < route.stops.len()
+    let focus = if valid { current.clone() } else { "" }
+    if seek is .Stay { return focus }
+    let ids = render.selection(route, focus)
+    if ids.len() == 0 { return focus }
+    if seek is .Pick { x, y } {
+        if route.rev != displayed { return focus }
+        for i in 0..ids.len() {
+            let dx = x - render.stop_x(i, ids.len()).to_f32()
+            let dy = y - render.lane_y(i, ids.len()).to_f32()
+            if dx >= -190.0 && dx <= 190.0 && dy >= -76.0 && dy <= 94.0 {
+                return route.stops[ids[i]].id.clone()
+            }
+        }
+        return focus
+    }
+    let n = route.stops.len()
+    let delta = if seek is .Previous { n - 1 } else { 1u64 }
+    route.stops[(ids[0] + delta) % n].id.clone()
+}
+
+pub fn pick(s: MapView, x: f32, y: f32) -> Seek {
+    let dims = fit(s.iw, s.ih, s.width, s.height - BAR)
+    let dx = (s.width - dims.w) * 0.5 + (1.0 - s.camera.zoom) * dims.w * s.camera.x
+    let dy = (s.height - BAR - dims.h) * 0.5 + BAR + (1.0 - s.camera.zoom) * dims.h * s.camera.y
+    .Pick { x: (x-dx) * s.iw / (dims.w * s.camera.zoom), y: (y-dy) * s.ih / (dims.h * s.camera.zoom) }
+}
+
+pub fn MapView.request(mut s: MapView, seek: Seek) {
+    if s.rev == 0 { return }
+    s.seek = seek
+    s.refresh = true
+}

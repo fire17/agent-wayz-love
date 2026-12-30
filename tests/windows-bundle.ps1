@@ -38,7 +38,7 @@ try {
     if ($live.map -ne $first.map -or $live.url -ne $first.url) { throw 'Wrong live map' }
     if (!$live.registered -or !$live.server -or $live.visible) { throw 'Wrong first-run state' }
     try {
-        $snapshot = .\Wayz.cmd snapshot $first.map --json | ConvertFrom-Json
+        $snapshot = .\Wayz.cmd snapshot $first.map --web --json | ConvertFrom-Json
     } catch {
         .\Wayz.cmd diagnose $first.map
         throw
@@ -55,6 +55,20 @@ try {
         throw 'The snapshot must never count as a visible tab'
     }
     Write-Host 'Agent PNG verified independently of visible-tab receipts'
+    if (Test-Path 'native/bin/wayz-render.exe') {
+        $env:PLAYWRIGHT_CORE = 'no-browser-for-this-test'
+        try {
+            $native = .\Wayz.cmd snapshot $first.map --native --json | ConvertFrom-Json
+            if ($native.visible -or $native.snapshot_engine -ne 'native' -or $native.snapshot_revision -ne $native.guide.revision) {
+                throw 'Native frame did not correspond to journal'
+            }
+            $journal = Join-Path $env:AGENTWAYZ_HOME "following/$($first.map)/maps/$($first.map).jsonl"
+            $target = Join-Path $env:RUNNER_TEMP 'native direct.png'
+            .\native\bin\wayz-render.exe $journal $target
+            if ((Get-FileHash $target).Hash -ne (Get-FileHash $native.snapshot).Hash) { throw 'PNG mismatch' }
+            Write-Host 'Direct Love renderer and packaged CLI agree without browser or installed runtimes'
+        } finally { Remove-Item Env:PLAYWRIGHT_CORE }
+    }
     $again = .\Wayz.cmd start $first.map --no-open --json | ConvertFrom-Json
     if ($again.url -ne $first.url) { throw 'Reconnecting started another map server' }
     Write-Host 'First command, registration, server persistence and reconnection passed'

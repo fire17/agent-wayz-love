@@ -1,0 +1,291 @@
+namespace render
+
+pub fn index_for(route: Route, id: str) -> u64 {
+    for i in 0..route.stops.len() {
+        if route.stops[i].id == id { return i }
+    }
+    route.stops.len()
+}
+
+// Keep the selected stop and its declared prerequisites visible before
+// filling the remaining space from recent activity. Never infer edges.
+pub fn selection(route: Route, focus: str) -> Vec<u64> {
+    let ids: Vec<u64> = Vec.new()
+    if focus != "" {
+        let chosen = index_for(route,focus)
+        if chosen < route.stops.len() {
+            ids.push(chosen)
+            for j in 0..route.stops[chosen].after.len() {
+                let prev = index_for(route,route.stops[chosen].after[j])
+                if prev < route.stops.len() && !contains_stop(ids,prev) { ids.push(prev) }
+                if ids.len() == 6 { break }
+            }
+        }
+    }
+    while ids.len() < 6 && ids.len() < route.stops.len() {
+        let best = route.stops.len()
+        for i in 0..route.stops.len() {
+            if contains_stop(ids,i) { continue }
+            if best == route.stops.len() || route.stops[i].last > route.stops[best].last ||
+                (route.stops[i].last == route.stops[best].last && i > best) { best = i }
+        }
+        if best >= route.stops.len() { break }
+        ids.push(best)
+    }
+    ids
+}
+
+priv fn contains_stop(ids: Vec<u64>, n: u64) -> bool {
+    for i in 0..ids.len() { if ids[i] == n { return true } }
+    false
+}
+
+priv fn caption(c:Canvas, size:i32, text:str, width:i32) -> str {
+    let line = ""
+    for ch in text.chars() {
+        let next = line.clone()
+        next.push_char(ch)
+        if c.measure(size,next) > width - 18 { line.push("..."); break }
+        line.push_char(ch)
+    }
+    line
+}
+
+priv const INK:u32 = 0x192b55
+priv const MUTED:u32 = 0x546a8c
+priv const WHITE:u32 = 0xffffff
+priv const BLUE:u32 = 0x2066d9
+priv const PURPLE:u32 = 0x6633be
+priv const GREEN:u32 = 0x109c58
+
+priv fn label(mut c:Canvas, x:i32, y:i32, size:i32, value:str, width:i32, color:u32) {
+    let text = caption(c,size,value,width)
+    c.text(x,y,size,text,color)
+}
+priv fn middle(mut c:Canvas,x:i32,y:i32,size:i32,value:str,width:i32,color:u32) {
+    let text = caption(c,size,value,width)
+    let left = x - c.measure(size,text)/2
+    c.text(left,y,size,text,color)
+}
+priv fn plate(mut c:Canvas,x:i32,y:i32,w:i32,h:i32,r:i32) {
+    c.rect(x,y+4,w,h,r,0xc5d2e1)
+    c.rect(x,y,w,h,r,WHITE)
+}
+priv fn river(i:i32) -> i32 {
+    let a = (i % 48) - 24
+    674 + (a*a)/9 + i/2
+}
+priv fn streets(mut c:Canvas) {
+    for j in 0..14 {
+        let y = j.to_i32()*83 - 61
+        for i in 0..21 {
+            let x = i.to_i32()*79-65 + (j.to_i32()*13)%41
+            let park = (i*37+j*13)%25 == 7 || (i*i+j*21)%31 == 4
+            let base:u32 = if park { 0xcce7d6 } else { 0xe3eaf3 }
+            c.rect(x,y,76,80,5,base)
+            if !park {
+                c.line(x+40,y+1,x+40,y+78,2,0xeff3fa)
+                c.line(x,y+40,x+75,y+40,2,0xeff3fa)
+            }
+        }
+    }
+    for i in 0..74 {
+        let a = i.to_i32()
+        c.line(a*20,river(a),(a+1)*20,river(a+1),17,0xb0d8f6)
+    }
+    for i in 0..6 {
+        let a = i.to_i32()*268+32
+        c.line(a,0,a+200,980,5,0xf9fbfe)
+    }
+}
+priv fn status_color(s:Stop) -> u32 {
+    if s.state=="waiting" { 0xc87a02 }
+    else if s.held || s.state=="blocked" { 0xcf4355 }
+    else if s.state=="arrived" { GREEN }
+    else if s.state=="driving" { BLUE }
+    else { 0x6883ac }
+}
+priv fn signal_color(n:i32) -> u32 {
+    if n == 5 { PURPLE } else if n == 4 { BLUE } else if n == 3 { GREEN }
+    else if n == 2 { 0xe8a11a } else if n == 1 { 0xe46b25 } else if n == 0 { 0xc8354d }
+    else { 0x8396ae }
+}
+priv fn banner(mut c:Canvas,route:Route) {
+    plate(mut c,30,24,1380,82,22)
+    c.rect(49,39,52,52,15,GREEN)
+    c.line(61,76,68,66,5,WHITE)
+    c.line(68,66,82,63,5,WHITE)
+    c.line(82,63,89,53,5,WHITE)
+    c.dot(61,76,5,WHITE)
+    c.dot(89,53,5,WHITE)
+    c.text(117,48,28,"Agent Wayz",INK)
+    c.line(319,46,319,84,2,0xdce5ee)
+    label(mut c,345,51,23,route.title,777,INK)
+    let note = "Love   /   rev "
+    note.push(std.json.encode(route.rev))
+    c.rect(1143,42,245,46,23,0xedf4ff)
+    middle(mut c,1265,54,18,note,228,BLUE)
+}
+priv fn axis(mut c:Canvas,x:i32,y:i32,name:str,score:i32) {
+    let col = signal_color(score)
+    c.dot(x,y+10,9,col)
+    let n = if score == -2 { "-" } else if score < 0 { "?" } else { std.json.encode(score) }
+    middle(mut c,x,y+3,12,n,31,WHITE)
+    c.text(x+15,y+1,15,name,MUTED)
+}
+
+priv fn related(goal:Goal, stop:Stop) -> bool {
+    for i in 0..goal.refs.len() {
+        for j in 0..stop.refs.len() {
+            if goal.refs[i] == stop.refs[j] { return true }
+        }
+    }
+    false
+}
+
+priv fn goal_ids(route:Route, ids:Vec<u64>) -> Vec<u64> {
+    let result:Vec<u64> = Vec.new()
+    for j in 0..ids.len() {
+        for i in 0..route.goals.len() {
+            if !contains_stop(result,i) && related(route.goals[i],route.stops[ids[j]]) {
+                result.push(i)
+                if result.len() == 3 { return result }
+            }
+        }
+    }
+    for k in 0..route.goals.len() {
+        let i = route.goals.len()-1-k
+        if !contains_stop(result,i) { result.push(i) }
+        if result.len() == 3 { break }
+    }
+    result
+}
+priv fn section(mut c:Canvas,y:i32,name:str,shown:u64,total:u64,color:u32) {
+    let text = std.json.encode(shown)
+    text.push(" of ")
+    text.push(std.json.encode(total))
+    let w = c.measure(17,text)
+    let name_width = c.measure(22,name)
+    c.rect(36,y,60+name_width+w,45,19,WHITE)
+    c.dot(53,y+23,6,color)
+    c.text(70,y+9,22,name,color)
+    c.text(84+name_width,y+12,17,text,MUTED)
+}
+priv fn center(i:u64,count:u64) -> i32 {
+    let n = if count > 3 { 3 } else { count.to_i32() }
+    720 + (2*(i%3).to_i32() - n + 1)*226
+}
+priv fn rainbow(mut c:Canvas,route:Route,chosen:Vec<u64>) {
+    section(mut c,137,"Rainbow",chosen.len(),route.goals.len(),PURPLE)
+    if chosen.len() == 0 {
+        plate(mut c,300,211,840,100,20)
+        middle(mut c,720,226,23,"Awaiting first review",760,PURPLE)
+        middle(mut c,720,265,18,"Check the original request before adding goals and evidence.",810,MUTED)
+        return
+    }
+    c.line(48,258,1392,258,17,WHITE)
+    c.line(48,258,1392,258,7,0xb09be6)
+    for i in 0..chosen.len() {
+        let g = route.goals[chosen[i]]
+        let x = center(i,chosen.len())
+        plate(mut c,x-199,197,398,130,20)
+        c.rect(x-178,212,38,27,10,0xf1ebff)
+        middle(mut c,x-159,216,16,g.plot,36,PURPLE)
+        label(mut c,x-127,216,16,g.area,304,PURPLE)
+        label(mut c,x-178,249,20,g.title,359,INK)
+        if g.scores.len() == 3 {
+            axis(mut c,x-169,287,"Build",g.scores[0])
+            axis(mut c,x-54,287,"Access",g.scores[1])
+            axis(mut c,x+82,287,"UX",g.scores[2])
+        }
+    }
+}
+
+pub fn lane_y(i:u64,count:u64) -> i32 {
+    if count<=3 { 614 } else if i<3 { 518 } else { 730 }
+}
+pub fn stop_x(i:u64,count:u64) -> i32 {
+    if i<3 { center(i,count) } else { center(i,count-3) }
+}
+
+priv fn roads(mut c:Canvas, route:Route,ids:Vec<u64>) {
+    for layer in 0..2 {
+        let width:i32 = if layer == 0 { 17 } else { 7 }
+        for i in 0..ids.len() {
+            let stop = route.stops[ids[i]]
+            let x = stop_x(i,ids.len())
+            let y = lane_y(i,ids.len())
+            let col = if layer == 0 { WHITE } else { status_color(stop) }
+            c.line(x-174,y,x+174,y,width,col)
+            for k in 0..stop.after.len() {
+                for j in 0..ids.len() {
+                    if stop.after[k] == route.stops[ids[j]].id && i != j {
+                        let px = stop_x(j,ids.len())
+                        let py = lane_y(j,ids.len())
+                        let turn:i32 = if px < x { 1 } else { -1 }
+                        let bend = if py == y { y - 89 } else { 620 }
+                        let a = px + turn*207
+                        let b = x - turn*207
+                        c.line(px,py,a,py,width,col)
+                        c.line(a,py,a,bend,width,col)
+                        c.line(a,bend,b,bend,width,col)
+                        c.line(b,bend,b,y,width,col)
+                        c.line(b,y,x,y,width,col)
+                    }
+                }
+            }
+        }
+    }
+}
+priv fn station(mut c:Canvas,stop:Stop,x:i32,y:i32,selected:bool) {
+    let col = status_color(stop)
+    if selected { c.dot(x,y,37,0xc1d6f9) }
+    c.dot(x,y,29,WHITE)
+    c.dot(x,y,23,col)
+    if stop.state == "arrived" && !stop.held {
+        c.line(x-11,y,x-3,y+8,5,WHITE)
+        c.line(x-3,y+8,x+11,y-8,5,WHITE)
+    } else { c.dot(x,y,9,WHITE) }
+    let tag = stop.id.clone()
+    tag.push("   /   ")
+    if stop.held { tag.push("held") } else { tag.push(stop.state) }
+    if stop.who != "" { tag.push("   /   "); tag.push(stop.who) }
+    let badge = caption(c,16,tag,330)
+    let half = c.measure(16,badge)/2 + 17
+    c.rect(x-half,y-74,2*half,35,16,WHITE)
+    middle(mut c,x,y-65,16,badge,340,col)
+    let title = caption(c,20,stop.title,374)
+    let w = c.measure(20,title)/2+14
+    c.rect(x-w,y+38,w*2,38,13,WHITE)
+    middle(mut c,x,y+45,20,title,390,INK)
+    if stop.area!="" { middle(mut c,x,y+80,15,stop.area,360,MUTED) }
+}
+
+pub fn draw_map(route:Route, focus:str) -> Canvas {
+    let c = Canvas.new(1440,980,0xf5f8fd)
+    streets(mut c)
+    banner(mut c,route)
+    let ids = selection(route,focus)
+    let chosen = goal_ids(route,ids)
+    rainbow(mut c,route,chosen)
+    section(mut c,362,"Route",ids.len(),route.stops.len(),BLUE)
+    roads(mut c,route,ids)
+    for i in 0..ids.len() {
+        station(mut c,route.stops[ids[i]],stop_x(i,ids.len()),lane_y(i,ids.len()),i==0)
+    }
+    plate(mut c,30,864,1380,90,20)
+    if ids.len() == 0 {
+        middle(mut c,720,588,25,"No stops in this journal yet",720,INK)
+    } else {
+        let first = route.stops[ids[0]]
+        let callout = if focus=="" { "Most recent   /   " } else { "Selected   /   " }
+        callout.push(first.id)
+        let note = if first.text=="" { first.title.clone() } else { first.text.clone() }
+        label(mut c,56,880,17,callout,895,BLUE)
+        label(mut c,56,907,21,note,1060,INK)
+    }
+    let phrases = std.json.encode(route.phrases)
+    if route.phrases == 1 { phrases.push(" source") } else { phrases.push(" sources") }
+    label(mut c,1150,899,17,phrases,225,MUTED)
+    c
+}

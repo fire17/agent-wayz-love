@@ -119,7 +119,7 @@ class FirstUse(unittest.TestCase):
         a = self.start("--request","Private request")
         mid = a["map"]
         self.env["PLAYWRIGHT_CORE"] = str(self.home/"private-library-missing")
-        result = json.loads(self.call("snapshot",mid,"--json",ok=False))
+        result = json.loads(self.call("snapshot",mid,"--web","--json",ok=False))
         self.assertIn("snapshot library",result["warning"])
         self.assertFalse(result["snapshot"] or result["visible"])
         self.assertTrue(result["server"])

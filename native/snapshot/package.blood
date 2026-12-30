@@ -1,0 +1,8 @@
+Package {
+    name: "snapshot"
+    entry: "snapshot.main"
+    src: "."
+    deps: [Dep { name: "render" }]
+    caps: [.Stdio, .Env, .Fs]
+    ffi: Ffi {}
+}

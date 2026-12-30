@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      native:
+        description: Include the Love desktop window and headless renderer
+        type: boolean
+        default: true
 permissions:
   contents: read
 
@@ -24,11 +29,36 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
+      - name: Check out matching Love UI sources
+        if: inputs.native
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          repository: fire17/Love
+          ref: 9c04ae620c2a44c3a39ce76f8a5c1d1110c2d225
+          path: love-source
+          sparse-checkout: pkg
+          persist-credentials: false
+      - name: Build Love executables using the pinned Windows SDK
+        if: inputs.native
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOOD_WIN_DIRECT_LLD: '1'
+          BLOOD_CPU: x86-64
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = "$env:RUNNER_TEMP/sdk.zip"
+          gh api repos/fire17/Love/actions/artifacts/18254590600/zip > $zip
+          if ((Get-FileHash $zip).Hash -ne '32cafeacf792d20d1f2672c9a1cc4dfae7204542a700f1c6a5a24b4482837d8c') { throw 'Love SDK digest mismatch' }
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$env:RUNNER_TEMP/sdk")
+          Remove-Item Env:GH_TOKEN
+          ./tools/build-love.ps1 -Kit "$env:RUNNER_TEMP/sdk" -Source love-source -Out "$env:RUNNER_TEMP/wayz-bin"
       - name: Check launcher, then build the offline ZIP
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           node --test tests/launcher.test.cjs
-          python tools/package-windows.py "$env:RUNNER_TEMP/wayz.zip"
+          $extra = @()
+          if (Test-Path "$env:RUNNER_TEMP/wayz-bin") { $extra = @('--native', "$env:RUNNER_TEMP/wayz-bin") }
+          python tools/package-windows.py "$env:RUNNER_TEMP/wayz.zip" @extra
       - name: Run the ZIP in a new profile without system runtimes
         run: |
           $test = Join-Path $env:RUNNER_TEMP 'Map & נסיעה'

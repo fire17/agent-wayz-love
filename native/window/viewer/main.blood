@@ -1,0 +1,269 @@
+/// A read-only viewer. The producer can atomically replace the PNG or append to the journal without resetting the camera.
+namespace viewer
+
+pub const BAR: f32 = 46.0
+pub const WIDTH: f32 = 1100.0
+pub const HEIGHT: f32 = 768.0
+
+@derive(Copy)
+pub struct Camera {
+    zoom: f32 = 1.0, x: f32 = 0.5, y: f32 = 0.5,
+}
+
+pub fn clamp(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+
+pub fn Camera.scale(mut c: Camera, ratio: f32) {
+    c.zoom = clamp(c.zoom * ratio, 1.0, 8.0)
+    if c.zoom == 1.0 { c = Camera {} }
+}
+
+pub fn Camera.pan(mut c: Camera, dx: f32, dy: f32, size: ui.Size) {
+    if c.zoom <= 1.0 || size.w <= 0.0 || size.h <= 0.0 { return }
+    c.x = clamp(c.x - dx / ((c.zoom - 1.0) * size.w), 0.0, 1.0)
+    c.y = clamp(c.y - dy / ((c.zoom - 1.0) * size.h), 0.0, 1.0)
+}
+
+pub fn fit(iw: f32, ih: f32, ww: f32, wh: f32) -> ui.Size {
+    if ww <= 0.0 || wh <= 0.0 || iw <= 0.0 || ih <= 0.0 { return ui.Size { w: 1.0, h: 1.0 } }
+    let scale = if ww/iw < wh/ih { ww/iw } else { wh/ih }
+    ui.Size { w: iw*scale, h: ih*scale }
+}
+
+pub struct MapView {
+    texture: ui.ImageId = ui.ImageId.none(), iw: f32 = 1.0, ih: f32 = 1.0,
+    camera: Camera = Camera {}, stale: bool = false, refresh: bool = false,
+    width: f32 = WIDTH, height: f32 = HEIGHT, dragging: bool = false,
+    px: f32 = 0.0, py: f32 = 0.0, rev: u64 = 0,
+    seek: Seek = .Stay, moved: bool = false, pinned: bool = false,
+}
+
+@derive(Eq, Copy)
+pub enum Action { Plus, Minus, Fit, Quit, Reload, Left, Right, Up, Down, Previous, Next, Follow }
+
+pub fn MapView.pan(mut s: MapView, dx: f32, dy: f32) {
+    let dims = fit(s.iw, s.ih, s.width, s.height - BAR)
+    s.camera.pan(dx, dy, dims)
+}
+
+pub fn on(mut s: MapView, move action: Action, move cmds: ui.Cmds<Action>) -> ui.Cmds<Action> {
+    match action {
+        .Previous => s.request(.Previous)
+        .Next => s.request(.Next)
+        .Follow => s.request(.Follow)
+        .Plus => s.camera.scale(1.25)
+        .Minus => s.camera.scale(0.8)
+        .Fit => { s.camera = Camera {} }
+        .Quit => cmds.quit()
+        .Reload => { s.refresh = true }
+        .Left => s.pan(80.0, 0.0)
+        .Right => s.pan(-80.0, 0.0)
+        .Up => s.pan(0.0, 80.0)
+        .Down => s.pan(0.0, -80.0)
+    }
+    cmds
+}
+
+pub fn draw(s: MapView, mut v: ui.View<Action>) {
+    let vw = v.width()
+    let vh = v.height()
+    let size = fit(s.iw, s.ih, vw, vh - BAR)
+    let ink = ui.Color.srgb(26u8, 47u8, 83u8, 1.0)
+    let btn = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(236u8, 242u8, 254u8, 1.0)), color: .Some(ink),
+        hover_bg: .Some(ui.Color.srgb(217u8, 229u8, 253u8, 1.0)), radius: 8.0
+    })
+    let panel = v.style(ui.Style { bg: .Some(ui.Color.srgb(255u8, 255u8, 255u8, 1.0)) })
+    let field = v.style(ui.Style { clip_children: true, bg: .Some(ui.Color.srgb(225u8, 233u8, 244u8, 1.0)) })
+    v.col("root", ui.Box { h: .Fill }) { v =>
+        v.key(.PageUp, ui.Mods {}, .Previous)
+        v.key(.PageDown, ui.Mods {}, .Next)
+        v.key(.Home, ui.Mods {}, .Follow)
+        v.key(.Escape, ui.Mods {}, .Quit)
+        v.key(.Left, ui.Mods {}, .Left)
+        v.key(.Right, ui.Mods {}, .Right)
+        v.key(.Up, ui.Mods {}, .Up)
+        v.key(.Down, ui.Mods {}, .Down)
+        v.key(.Char { ch: 48u32 }, ui.Mods {}, .Fit)
+        v.key(.Char { ch: 61u32 }, ui.Mods {}, .Plus)
+        v.key(.Char { ch: 43u32 }, ui.Mods { shift: true }, .Plus)
+        v.key(.Char { ch: 45u32 }, ui.Mods {}, .Minus)
+        v.key(.Char { ch: 114u32 }, ui.Mods {}, .Reload)
+        v.row("toolbar", ui.Box { h: .Fixed { pt: BAR }, align: .Center, gap: 7.0, pad: ui.Insets.xy(12.0, 0.0), style: panel }) { v =>
+            if vw > 640.0 {
+                let label = if s.stale { "Last good frame" } else if s.rev == 0 { "PNG preview" } else if s.pinned { "Selected stop" } else { "Following latest" }
+                let color = if s.stale { ui.Color.srgb(161u8, 74u8, 13u8, 1.0) } else { ink }
+                v.text("state", label, v.style(ui.Style { color: .Some(color) }))
+            }
+            if s.rev > 0 && vw > 500.0 {
+                v.button_box("prev", "Prev", .Fixed { pt: 54.0 }, .Fixed { pt: 30.0 }, btn, .Previous)
+                v.button_box("next", "Next", .Fixed { pt: 54.0 }, .Fixed { pt: 30.0 }, btn, .Next)
+                v.button_box("follow", "Latest", .Fixed { pt: 66.0 }, .Fixed { pt: 30.0 }, btn, .Follow)
+            }
+            v.rect("space", ui.Box { w: .Fill })
+            v.button_box("out", "−", .Fixed { pt: 36.0 }, .Fixed { pt: 30.0 }, btn, .Minus)
+            let label = std.json.encode((s.camera.zoom*100.0 + 0.5).to_u32())
+            label.push("%")
+            v.text("zoom", label, v.style(ui.Style { color: .Some(ink) }))
+            v.button_box("in", "+", .Fixed { pt: 36.0 }, .Fixed { pt: 30.0 }, btn, .Plus)
+            v.button_box("fit", "Fit", .Fixed { pt: 54.0 }, .Fixed { pt: 30.0 }, btn, .Fit)
+            v.button_box("reload", "Reload", .Fixed { pt: 76.0 }, .Fixed { pt: 30.0 }, btn, .Reload)
+        }
+        v.col("viewport", ui.Box { h: .Fill, align: .Center, justify: .Center, style: field }) { v =>
+            let camera = v.style(ui.Style { scale: s.camera.zoom, anchor_x: s.camera.x, anchor_y: s.camera.y })
+            v.image_styled("map", size, s.texture, camera)
+            v.describe_image("Agent Wayz route from the local renderer")
+        }
+    }
+}
+
+pub fn gesture(mut s: MapView, e: ui.engine.HostEvent) -> bool {
+    let x = e.a.to_f32() / 16.0
+    let y = e.b.to_f32() / 16.0
+    if e.kind == ui.engine.EV_RESIZE { s.width = x; s.height = y }
+    if e.kind == ui.engine.EV_DOWN { s.dragging = y >= BAR; s.moved = false; s.px = x; s.py = y }
+    if e.kind == ui.engine.EV_UP && s.dragging && !s.moved && y >= BAR {
+        let target = pick(s, x, y)
+        s.request(target)
+    }
+    if e.kind == ui.engine.EV_UP || e.kind == ui.engine.EV_BLUR { s.dragging = false }
+    if e.kind == ui.engine.EV_MOVE && s.dragging {
+        let dx = x - s.px
+        let dy = y - s.py
+        if !s.moved && dx*dx+dy*dy < 9.0 { return false }
+        s.moved = true
+        s.pan(dx, dy)
+        s.px = x
+        s.py = y
+        return s.camera.zoom > 1.0
+    }
+    if e.kind == ui.engine.EV_SCROLL && y != 0.0 {
+        s.camera.scale(clamp(1.0 + y*0.015, 0.80, 1.25))
+        return true
+    }
+    false
+}
+
+/// The CLI and native window share a single scene and rasterizer. Only the
+/// final pixel format differs: RGB24 packed in a u32 becomes straight RGBA8.
+pub fn rgba(frame: render.Canvas) -> Vec<u8> {
+    let pixels = Vec.with_capacity_u8(frame.pixels.len() * 4)
+    for i in 0..frame.pixels.len() {
+        let rgb = frame.pixels[i]
+        pixels.push(((rgb >> 16) & 255).to_u8())
+        pixels.push(((rgb >> 8) & 255).to_u8())
+        pixels.push((rgb & 255).to_u8())
+        pixels.push(255u8)
+    }
+    pixels
+}
+
+pub fn upload(mut s: MapView, mut sh: ui.Window, bytes: [u8], width: u64, height: u64, revision: u64) -> bool needs { ui.WindowHost } {
+    let id = sh.replace_image(s.texture, bytes, width, height)
+    if id.is_none() { return false }
+    s.texture = id
+    s.iw = width.to_f32()
+    s.ih = height.to_f32()
+    s.rev = revision
+    true
+}
+
+pub fn load(mut s: MapView, mut sh: ui.Window, path: str, mut focus: str) -> bool needs { ui.WindowHost, std.sys.Fs } {
+    let journal = path.ends_with(".jsonl")
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(path, if journal { 32_000_000 } else { 64_000_000 }) catch {
+        std.sys.IoError { .. } => return false
+    }
+    if journal {
+        let text = raw.to_str() ?? ""
+        let route = render.decode(text) ?? { return false }
+        if s.rev == 0 && focus != "" && render.index_for(route, focus) == route.stops.len() { return false }
+        let chosen = select(route, focus, s.seek, s.rev)
+        let frame = render.draw_map(route, chosen)
+        let pixels = rgba(frame)
+        if !upload(mut s, mut sh, pixels.view_of(), frame.width.to_u64(), frame.height.to_u64(), route.rev) { return false }
+        s.pinned = chosen != ""
+        focus = move chosen
+        return true
+    }
+    let im = image.png_decode(raw.view_of(), image.Caps { max_pixels: 16_777_216 }, .Libpng) ?? { return false }
+    upload(mut s, mut sh, im.pixels.view_of(), im.w.to_u64(), im.h.to_u64(), 0)
+}
+
+pub fn stamp(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    let meta = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return .None }
+    if meta.kind is .File { .Some(meta) } else { .None }
+}
+
+pub fn run(path: str, initial: str) -> u8 needs { std.sys.Stdio, std.sys.Fs, std.sys.Clock, ui.WindowHost } {
+    let sh = ui.Window.open(WIDTH, HEIGHT, "Agent Wayz · Love", ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2 }
+    defer { sh.close() }
+    let _ = sh.set_min_size(324.0, 180.0)
+    let app = MapView {}
+    let focus = initial.clone()
+    let prior = stamp(path)
+    if !load(mut app, mut sh, path, mut focus) {
+        std.sys.Stdio.eprintln("Cannot open this local PNG or journal. Check the file and stop ID.")
+        return 3
+    }
+    let w = ui.Scene.open<Action>(48, WIDTH, HEIGHT)
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let text = ui.OutlineText { advance: 8.5 }
+    let next = std.sys.Clock.now() + 300_000_000
+    w.input_with(mut app, .Tick { now_ns: std.sys.Clock.now() }, draw, on)
+    while !w.quit {
+        let now = std.sys.Clock.now()
+        if now >= next || app.refresh {
+            next = now + 300_000_000
+            let current = stamp(path)
+            if current != prior || app.refresh {
+                prior = current
+                app.refresh = false
+                app.stale = !load(mut app, mut sh, path, mut focus)
+                app.seek = .Stay
+                w.invalidate()
+            }
+        }
+        let kind = w.step_with(app, mut sh, text, draw)
+        if !(kind is .Idle) { let _ = sh.present(mut w, kind, w.wants_frame()) }
+        let wait_ms: u64 = if w.wants_frame() { 12 } else { 300 }
+        let n = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0, 32)
+            sh.poll_window(wait_ms, mut into, mut w, text)
+        }
+        for i in 0..n {
+            let e = ev.get(i)
+            if gesture(mut app, e) { w.invalidate() }
+            if !sh.route_event_with(e, mut w, mut app, draw, on) { return 0 }
+        }
+    }
+    0
+}
+
+/// An absolute application launch may load a packaged example. Never look up a
+/// relative name in the working directory when opened without a file.
+pub fn sample_path(executable: str) -> str {
+    let path = std.path.OsPath.from_str(executable)
+    if path.has_nul() || !path.is_absolute() { return "" }
+    let flavor = std.path.host_flavor()
+    let parent = std.path.parent_in(flavor, executable) ?? ""
+    if parent == "" { return "" }
+    std.path.join_in(flavor, parent, "example.jsonl")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let args = std.os.args()
+        if args.len() < 1 || args[0].starts_with("--headless-render") || args[0].starts_with("-psn_") {
+            if std.os.argv0_bytes() is .Some(bytes) {
+                let path = sample_path(bytes.to_str() ?? "")
+                if path != "" && stamp(path) is .Some(_) { return run(path, "") }
+            }
+            std.sys.Stdio.eprintln("usage: wayz-window JOURNAL.jsonl [STOP_ID] or wayz-window IMAGE.png")
+            return 1
+        }
+        let focus = if args.len() >= 2 && !args[1].starts_with("--") { args[1].clone() } else { "" }
+        run(args[0], focus)
+    }
+}

@@ -1,0 +1,187 @@
+// Short map labels. Strong Hebrew runs read right-to-left, Latin words and
+// numbers left-to-right. This is a limited label policy, not a full bidi engine.
+namespace render
+
+priv fn label_direction(code: u32) -> i32 {
+    if code >= 0x05d0 && code <= 0x05f4 { return -1 }
+    if code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 192 && code <= 255 { return 1 }
+    0
+}
+
+priv fn number(code: u32) -> bool { code >= 48 && code <= 57 }
+
+priv fn mirrored(code: u32) -> u32 {
+    match code {
+        40 => 41, 41 => 40, 91 => 93, 93 => 91, 123 => 125, 125 => 123, _ => code,
+    }
+}
+
+priv fn invisible_mark(code: u32) -> bool {
+    code >= 0x0591 && code <= 0x05c7 || code >= 0x200b && code <= 0x200f || code >= 0x202a && code <= 0x202e || code >= 0x2066 && code <= 0x2069
+}
+
+priv fn label_order(text: str) -> Vec<u32> {
+    let codes = Vec.new<u32>()
+    let base = 0i32
+    let rtl = false
+    for code: u32 in text.chars() {
+        if invisible_mark(code) { continue }
+        let direction = label_direction(code)
+        if base == 0 { base = direction }
+        if direction < 0 { rtl = true }
+        codes.push(if code < 32 || code == 160 { 32 } else { code })
+    }
+    if !rtl { return codes }
+    let out = Vec.with_capacity<u32>(codes.len())
+    let run = Vec.new<u32>()
+    let direction = base
+    let i = 0u64
+    let boundary = 0u64
+    let neutral = base
+    while i < codes.len() {
+        let code = codes[i]
+        let next = label_direction(code)
+        if number(code) { next = 1 }
+        if next == 0 {
+            if i >= boundary {
+                boundary = i
+                let bracket = false
+                while boundary < codes.len() && label_direction(codes[boundary]) == 0 && !number(codes[boundary]) {
+                    let b = codes[boundary]
+                    if mirrored(b) != b { bracket = true }
+                    boundary += 1
+                }
+                let after = if boundary < codes.len() {
+                    if number(codes[boundary]) { 1 } else { label_direction(codes[boundary]) }
+                } else { base }
+                neutral = if !bracket && direction == after { direction } else { base }
+            }
+            next = neutral
+        }
+        if next != direction {
+            if direction != base { run.reverse() }
+            for k in 0..run.len() { out.push(run[k]) }
+            run.clear()
+            direction = next
+        }
+        run.push(if direction < 0 { mirrored(code) } else { code })
+        i += 1
+    }
+    if direction != base { run.reverse() }
+    for k in 0..run.len() { out.push(run[k]) }
+    if base < 0 { out.reverse() }
+    out
+}
+
+@derive(Copy)
+priv struct OutlineEdge { x: i32, y: i32, dx: i32, dy: i32, up: i32 }
+
+priv fn segment(mut edges: Vec<OutlineEdge>, x0: i32, y0: i32, x1: i32, y1: i32) {
+    if y0 == y1 { return }
+    if y0 < y1 { edges.push(OutlineEdge{x:x0,y:y0,dx:x1-x0,dy:y1-y0,up:1}) }
+    else { edges.push(OutlineEdge{x:x1,y:y1,dx:x0-x1,dy:y0-y1,up:0}) }
+}
+
+// 8 vertical samples and horizontal area coverage to 1/64 pixel.
+priv fn letter(mut c: Canvas, data: [u8], x: i32, y: i32, offset: i32, size: i32, color: u32) {
+    let edges = Vec.new<OutlineEdge>()
+    let min_y = size * 128
+    let max_y = -min_y
+    let at = 1u64
+    while at + 1 < data.len() {
+        let fx = (data[at].to_i32()-26)*size/3+offset
+        let fy = (data[at+1].to_i32()-24)*size/3
+        let xx = fx
+        let yy = fy
+        at += 2
+        while at+1 < data.len() && data[at] != 255 {
+            let nx = (data[at].to_i32()-26)*size/3+offset
+            let ny = (data[at+1].to_i32()-24)*size/3
+            segment(mut edges,xx,yy,nx,ny)
+            xx = nx
+            yy = ny
+            at += 2
+        }
+        segment(mut edges,xx,yy,fx,fy)
+        at += 1
+    }
+    for i in 0..edges.len() {
+        let e = edges[i]
+        if e.y < min_y { min_y = e.y }
+        if e.y+e.dy > max_y { max_y = e.y+e.dy }
+    }
+    if min_y >= max_y { return }
+    let border = size/5+2
+    let w = size + border*2
+    let alpha = Vec.filled(w.to_u64(),0i32)
+    let intersections = Vec.new<i32>()
+    let row = (min_y-63)/64
+    while row*64 < max_y {
+        let scan = row*64 + 4
+        while scan < (row+1)*64 {
+            intersections.clear()
+            for k in 0..edges.len() {
+                let e = edges[k]
+                if scan >= e.y && scan < e.y+e.dy {
+                    // The low bit stores winding direction. Overlapping font
+                    // components must fill, including their shared interior.
+                    let hit = border*64 + e.x + (scan-e.y)*e.dx/e.dy
+                    intersections.push(hit*2+e.up)
+                }
+            }
+            intersections.sort()
+            let winding = 0i32
+            let start = 0i32
+            for q in 0..intersections.len() {
+                let hit = intersections[q]
+                if winding == 0 { start = hit/2 }
+                winding += if hit%2 == 1 { 1 } else { -1 }
+                if winding != 0 { continue }
+                let end = hit/2
+                while start < end && start >= 0 && start < w*64 {
+                    let col = start/64
+                    let right = (col+1)*64
+                    let boundary = if end < right { end } else { right }
+                    alpha[col.to_u64()] += boundary-start
+                    start = boundary
+                }
+            }
+            scan += 8
+        }
+        for j in 0..alpha.len() {
+            if alpha[j] > 0 {
+                tint(mut c,x+j.to_i32()-border,y+row,color,(alpha[j]+1)/2)
+                alpha[j] = 0
+            }
+        }
+        row += 1
+    }
+}
+
+pub fn Canvas.measure(_c: Canvas, size: i32, text: str) -> i32 {
+    if size <= 0 || size > 128 { return 0 }
+    let width = 0i32
+    for code: u32 in text.chars() {
+        if invisible_mark(code) { continue }
+        width += rubik_advance(if code < 32 || code == 160 { 32 } else { code })*size
+        if width > 1800000000 { return width/192 }
+    }
+    (width+96)/192
+}
+
+pub fn Canvas.text(mut c: Canvas,x: i32,y: i32,size: i32,text: str,color: u32) {
+    if size <= 0 || size > 128 || x >= c.width || y >= c.height { return }
+    let words = label_order(text)
+    let data = std.bytes.Bytes.new()
+    let advance = 0i32
+    for i in 0..words.len() {
+        let left = x+advance/192
+        if left >= c.width { break }
+        rubik_outline(words[i],mut data)
+        if data.len() > 1 && left + 2*size >= 0 {
+            letter(mut c,data.view_of(),left,y,(advance%192)/3,size,color)
+        }
+        advance += data.byte(0).to_i32()*size
+        if advance > 1800000000 { break }
+    }
+}

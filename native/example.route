@@ -1,0 +1,10 @@
+{"n":1,"o":{"op":"map","title":"Harbor rail  /  Sample journey"}}
+{"n":2,"o":{"op":"said","text":"Arrival times. Show the platform. Pin a station.","phrases":[{"n":1},{"n":2},{"n":3}]}}
+{"n":3,"o":{"op":"area","id":"route","title":"Train information"}}
+{"n":4,"o":{"op":"place","id":"arrivals","title":"Arrival times","in":"route","said":[1]}}
+{"n":5,"o":{"op":"place","id":"platform","title":"Show the platform","in":"route","said":[2],"after":["arrivals"]}}
+{"n":6,"o":{"op":"place","id":"pins","title":"Pin a station","in":"route","said":[3]}}
+{"n":7,"by":"navigator","o":{"op":"arrive","id":"arrivals","text":"Timetable checked in the example."}}
+{"n":8,"by":"atlas","o":{"op":"drive","id":"platform"}}
+{"n":9,"by":"atlas","o":{"op":"step","id":"platform","text":"Checking the platform number against the station display."}}
+{"n":10,"kind":"rainbow","o":{"op":"rainbow","revision":1,"review":{"batches":[{"name":"Travel","items":[{"id":"times","ask":"Know when the train arrives","refs":["P1"],"plot":"A","scores":[5,5,4]},{"id":"tracks","ask":"Find the right platform","refs":["P2"],"plot":"A","scores":[3,2,1]},{"id":"favorite","ask":"Keep a favorite station","refs":["P3"],"plot":"B","scores":[null,null,null]}]}]}}}

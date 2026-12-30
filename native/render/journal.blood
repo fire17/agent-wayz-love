@@ -1,0 +1,348 @@
+namespace render
+
+/// A read-only projection of a followed JSONL journal. No chat lookup, code
+/// execution, network or browser. Arrival never changes a Rainbow score.
+pub struct Route {
+    pub rev: u64 = 0,
+    pub title: str = "",
+    pub stops: Vec<Stop>,
+    pub goals: Vec<Goal>,
+    pub review: u64 = 0,
+    pub phrases: u64 = 0,
+}
+
+pub struct Stop {
+    pub id: str,
+    pub title: str,
+    pub area: str = "",
+    pub who: str = "",
+    pub state: str = "open",
+    pub after: Vec<str>,
+    pub refs: Vec<u64>,
+    pub text: str = "",
+    pub last: u64 = 0,
+    pub held: bool = false,
+    gate: bool = false,
+    approved: bool = false,
+    denied: bool = false,
+    question: bool = false,
+    removed: bool = false,
+}
+
+/// Active goals, with implementation, discovery and experience in that
+/// order. -1 means unknown and -2 is explicitly not applicable.
+pub struct Goal {
+    pub id: str,
+    pub title: str,
+    pub plot: str,
+    pub area: str,
+    pub refs: Vec<u64>,
+    pub scores: Vec<i32>,
+    pub next: str,
+}
+
+priv struct Detail {
+    stop: str,
+    slot: str,
+    refs: Vec<u64>,
+    corrects: bool,
+    active: bool = true,
+}
+
+priv struct Replay {
+    layers: Vec<Detail>,
+    keys: Map<str,u64>,
+    implied: Map<str,Vec<u64>>,
+    expanded: u64 = 0,
+    route: Route,
+    index: Map<str,u64>,
+    areas: Map<str,str>,
+    review_start: u64 = 0,
+    review_end: u64 = 0,
+    review_phrases: u64 = 0,
+}
+
+priv fn ids_from_text(mut refs: Vec<u64>, text: str, top: u64) -> bool {
+    let digits: [u8] = text
+    let p = 0u64
+    while p < digits.len {
+        if digits[p] < '0' || digits[p] > '9' { p += 1; continue }
+        let first = std.bytes.parse_u64(digits,10,mut p) ?? return false
+        while p < digits.len && digits[p] == ' ' { p += 1 }
+        let last = first
+        if p < digits.len && digits[p] == '-' {
+            p += 1
+            while p < digits.len && digits[p] == ' ' { p += 1 }
+            last = std.bytes.parse_u64(digits,10,mut p) ?? return false
+        }
+        if first > 0 && first <= top && last >= first {
+            let end = std.num.min(top,std.num.min(last,first+2000))
+            if refs.len()+end-first+1 > 65536 { return false }
+            for n in first..end+1 { refs.push(n) }
+        }
+    }
+    true
+}
+
+priv fn add_ref(mut refs: Vec<u64>, value: std.json.Cursor, top: u64) -> bool fails { std.json.Bad } {
+    if refs.len() >= 65536 { return false }
+    if value.kind()? is .Str { return ids_from_text(mut refs,value.as_str()?,top) }
+    let n = value.as_u64()?
+    if n > 0 && n <= top { refs.push(n) }
+    true
+}
+
+priv fn links(mut refs: Vec<u64>, source: std.json.Cursor, top: u64) -> bool fails { std.json.Bad } {
+    if !(source.kind()? is .Array) { return add_ref(mut refs,source,top)? }
+    let values = source
+    while values.next_elem()? is .Some(value) {
+        if !add_ref(mut refs,value,top)? { return false }
+    }
+    true
+}
+
+// An instruction may be reassigned without changing its source or order.
+// Moving it revokes permission on either affected stop, as the CLI does.
+priv fn detail(mut s: Replay, op: std.json.Cursor, id: str, created: bool) -> bool fails { std.json.Bad } {
+    let key = op.str_or("key","")?
+    if key == "" { return false }
+    if created {
+        if s.keys.contains(key) || s.layers.len() >= 65536 { return false }
+        let refs: Vec<u64> = Vec.new()
+        if !links(mut refs,op.field("refs")?,s.route.phrases)? { return false }
+        s.expanded += refs.len()
+        s.keys.insert(move key,s.layers.len())
+        s.layers.push(Detail { stop:id.clone(),slot:op.str_or("slot","")?,refs:move refs,corrects:op.bool_or("corrects",false)? })
+    } else {
+        let n = s.keys.get_str(key) ?? return false
+        if s.index.get_view(s.layers[n].stop) is .Some(old) {
+            s.route.stops[old].approved = false
+        }
+        s.layers[n].stop = id.clone()
+    }
+    if s.index.get_view(id) is .Some(at) {
+        s.route.stops[at].approved = false
+        s.route.stops[at].last = s.route.rev
+    }
+    true
+}
+
+priv fn connect_sources(mut s: Replay) {
+    let latest: Map<str,u64> = Map.new()
+    for i in 0..s.layers.len() {
+        let link = s.layers[i]
+        let slot = link.slot
+        if slot == "" || link.stop == "" { continue }
+        let key = "${link.stop}/$slot"
+        if link.corrects || slot == "language" || slot == "format" || slot == "color" || slot == "time" {
+            if latest.get_view(key) is .Some(prev) {
+                s.layers[prev].active = false
+            }
+        }
+        latest.insert(move key,i)
+    }
+    // Keep the same source order as the live map: direct, implied, details.
+    for i in 0..s.route.stops.len() {
+        if s.route.stops[i].removed { continue }
+        if s.implied.get_view(s.route.stops[i].id) is .Some(extra) {
+            for j in 0..extra.len() { s.route.stops[i].refs.push(extra[j]) }
+        }
+    }
+    for i in 0..s.layers.len() {
+        let link = s.layers[i]
+        if !link.active { continue }
+        let n = s.index.get_str(link.stop) ?? continue
+        for j in 0..link.refs.len() { s.route.stops[n].refs.push(link.refs[j]) }
+    }
+    for i in 0..s.route.stops.len() {
+        let p = s.route.stops[i]
+        let refs: Vec<u64> = Vec.new()
+        let seen: Set<u64> = Set.new()
+        for j in 0..p.refs.len() {
+            if seen.insert(p.refs[j]) { refs.push(p.refs[j]) }
+        }
+        s.route.stops[i].refs = move refs
+    }
+}
+
+priv fn place(mut item: Stop, op: std.json.Cursor, top: u64) -> bool fails { std.json.Bad } {
+    if op.opt_str("title")? is .Some(title) { item.title = move title }
+    if op.opt_str("in")? is .Some(area) { item.area = move area }
+    if op.opt_str("who")? is .Some(who) { item.who = move who }
+    if op.opt_bool("oneway")? is .Some(gate) { item.gate = gate }
+    if op.opt_str("no")? is .Some(denied) { item.denied = denied != "" }
+    if op.opt_field("after")? is .Some(found) {
+        let after = found
+        item.after = Vec.new()
+        while after.next_elem()? is .Some(parent) {
+            if item.after.len() >= 65536 { return false }
+            item.after.push(parent.as_str()?)
+        }
+    }
+    if op.opt_field("said")? is .Some(source) {
+        item.refs = Vec.new()
+        if !links(mut item.refs,source,top)? { return false }
+    }
+    true
+}
+
+priv fn take(mut s: Replay, op: std.json.Cursor, kind: str, by: str) -> bool fails { std.json.Bad } {
+    let key = op.str_or("id","")?
+    if kind == "map" {
+        let title = op.str_or("title","")?
+        if title != "" { s.route.title = move title }
+        return true
+    }
+    if kind == "said" {
+        let phrases = op.field("phrases")?
+        while phrases.next_elem()? is .Some(phrase) {
+            if phrase.u64_or("n",0)? != s.route.phrases+1 { return false }
+            s.route.phrases += 1
+        }
+        return true
+    }
+    if kind == "layer" || kind == "layer_move" { return detail(mut s,op,key,kind=="layer")? }
+    if kind == "area" || kind == "change" && s.areas.contains(key) {
+        if key == "" { return false }
+        let name = op.str_or("title",key)?
+        if name.len() > 1024 { return false }
+        if name != "" { s.areas.insert(key.clone(), move name) }
+        return true
+    }
+    if kind == "place" && !s.index.contains(key) {
+        if key == "" || s.route.stops.len() >= 65536 { return false }
+        s.index.insert(key.clone(),s.route.stops.len())
+        s.route.stops.push(Stop { id:key.clone(),title:key.clone(),after:Vec.new(),refs:Vec.new() })
+    }
+    let drive = kind=="drive" || kind=="step" || kind=="wait" || kind=="arrive" || kind=="block" || kind=="back"
+    if !drive && kind!="place" && kind!="change" && kind!="drop" && kind!="yes" && kind!="no" && kind!="ask" && kind!="answer" { return true }
+    let n = s.index.get_str(key) ?? return false
+    if kind == "drop" {
+        let _ = s.implied.remove(key)
+        let _ = s.index.remove(key)
+        s.route.stops[n].removed = true
+        return true
+    }
+    if kind == "place" || kind == "change" {
+        if !place(mut s.route.stops[n],op,s.route.phrases)? { return false }
+        if op.opt_field("said")? is .Some(_) { s.expanded += s.route.stops[n].refs.len() }
+        if op.opt_field("meant")? is .Some(source) {
+            let extra: Vec<u64> = Vec.new()
+            if !links(mut extra,source,s.route.phrases)? { return false }
+            s.expanded += extra.len()
+            s.implied.insert(key.clone(),move extra)
+        }
+    } else if drive {
+        let who = op.str_or("who","")?
+        if who != "" { s.route.stops[n].who = move who }
+        else if by != "" { s.route.stops[n].who = by.clone() }
+        s.route.stops[n].state = if kind == "wait" { "waiting" } else if kind == "arrive" { "arrived" }
+            else if kind == "block" { "blocked" } else if kind == "back" { "open" } else { "driving" }
+        s.route.stops[n].text = op.str_or("text","")?
+    } else if kind == "yes" || kind == "no" {
+        if by != "you" { return true }
+        s.route.stops[n].approved = kind == "yes"
+        s.route.stops[n].denied = kind == "no"
+    } else {
+        s.route.stops[n].question = kind == "ask"
+    }
+    if (op.u64_or("yes",1) ?? 1) == 0 { s.route.stops[n].approved = false }
+    s.route.stops[n].last = s.route.rev
+    true
+}
+
+priv fn read_goals(mut route: Route, review: std.json.Cursor, top: u64) -> bool fails { std.json.Bad } {
+    let batches = review.field("batches")?
+    let copied = 0u64
+    while batches.next_elem()? is .Some(batch) {
+        let area = batch.str_or("name","")?
+        let items = batch.field("items")?
+        while items.next_elem()? is .Some(item) {
+            if item.str_or("state","active")? != "active" { continue }
+            copied += area.len()
+            if copied > 16_000_000 { return false }
+            let id = item.str_or("id","")?
+            let title = item.str_or("ask","")?
+            let plot = item.str_or("plot","")?
+            if id == "" || title == "" || plot == "" || route.goals.len() >= 65536 { return false }
+            let scores: Vec<i32> = Vec.new()
+            let axes = item.field("scores")?
+            while axes.next_elem()? is .Some(axis) {
+                if scores.len() >= 3 { return false }
+                let k = axis.kind()?
+                if k is .Null { scores.push(-1) }
+                else if k is .Str && axis.as_str()? == "na" { scores.push(-2) }
+                else {
+                    let score = axis.as_u64()?
+                    if score > 5 { return false }
+                    scores.push(score.to_i32())
+                }
+            }
+            if scores.len() != 3 { return false }
+            let refs: Vec<u64> = Vec.new()
+            let sources = item.field("refs")?
+            while sources.next_elem()? is .Some(source) {
+                let label = source.as_str()?
+                if !label.starts_with("P") || label.len() < 2 { return false }
+                let n = std.num.parse_u64(label[1..label.len()]) ?? return false
+                if n == 0 || n > top || refs.len() >= 65536 { return false }
+                refs.push(n)
+            }
+            if refs.len() == 0 { return false }
+            route.goals.push(Goal { id:move id, title:move title, plot:move plot, area:area.clone(),
+                refs:move refs, scores:move scores, next:item.str_or("next","")? })
+        }
+    }
+    true
+}
+
+priv fn replay(mut s: Replay, bytes: [u8]) -> bool fails { std.json.Bad } {
+    let start = 0u64
+    while start < bytes.len {
+        let nl = std.bytes.find_byte(bytes,start,bytes.len,'\n')
+        if nl == bytes.len { return false }
+        let row = std.json.Cursor.new(bytes[start..nl])
+        let .Some(event) = row.next_doc()? else { return false }
+        if !row.at_end() || event.u64_or("n",0)? != s.route.rev+1 { return false }
+        s.route.rev += 1
+        let op = event.field("o")?
+        let kind = op.str_or("op","")?
+        if kind == "" { return false }
+        if kind == "rainbow" {
+            if event.str_or("kind","")? == "rainbow" {
+                s.route.review = op.u64_or("revision",0)?
+                if s.route.review == 0 { return false }
+                s.review_start = start
+                s.review_end = nl
+                s.review_phrases = s.route.phrases
+            }
+        } else if !take(mut s,op,kind,event.str_or("by","")?)? { return false }
+        if s.expanded > 2_000_000 { return false }
+        start = nl+1
+    }
+    if s.review_end > 0 {
+        let row = std.json.Cursor.new(bytes[s.review_start..s.review_end])
+        let doc = row.field("o")?.field("review")?
+        if !read_goals(mut s.route,doc,s.review_phrases)? { return false }
+    }
+    s.route.rev > 0
+}
+
+/// Validate the entire envelope before exposing a revision. A partial
+/// append, missing row or malformed score must never produce a fresh frame.
+pub fn decode(raw: str) -> Option<Route> {
+    let s = Replay { route:Route { stops:Vec.new(),goals:Vec.new() },index:Map.new(),areas:Map.new(),
+        layers:Vec.new(),keys:Map.new(),implied:Map.new() }
+    if !(replay(mut s,raw) ?? false) { return .None }
+    connect_sources(mut s)
+    s.route.stops.retain(|p: Stop| -> bool { !p.removed })
+    for i in 0..s.route.stops.len() {
+        let p = s.route.stops[i]
+        let label = s.areas.get_str(p.area) ?? p.area.clone()
+        let held = p.state == "waiting" || p.state == "blocked" || p.state != "arrived" &&
+            (p.question || p.denied || p.gate && !p.approved)
+        s.route.stops[i].area = move label
+        s.route.stops[i].held = held
+    }
+    .Some(move s.route)
+}

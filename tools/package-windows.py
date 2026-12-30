@@ -62,7 +62,7 @@ def fetch(cache, source):
     return path
 
 
-def bundle(package, cache):
+def bundle(package, cache, native=None):
     # Only tracked files are eligible. Do not copy local data or the build machine's node_modules.
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode("utf8")
     for name in filter(None, tracked.split("\0")):
@@ -72,6 +72,16 @@ def bundle(package, cache):
         target = package / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, target)
+
+    if native:
+        target = package / "native" / "bin"
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(package / "native" / "example.route", target / "example.jsonl")
+        for name in ("wayz-render.exe", "wayz-window.exe"):
+            with (native/name).open("rb") as src:
+                if src.read(2) != b"MZ":
+                    raise ValueError("Expected a Windows executable for "+name)
+            shutil.copyfile(native/name, target/name)
 
     # Keep Windows command files portable when the builder is a Mac.
     for cmd in package.rglob("*.cmd"):
@@ -109,7 +119,13 @@ def bundle(package, cache):
     for item in required:
         if not item.is_file() or not item.stat().st_size:
             raise ValueError(f"Missing release file: {item.name}")
-    (package / "HOW-TO-START.txt").write_text(GUIDE, encoding="utf8", newline="\r\n")
+    guide = GUIDE
+    if native:
+        guide = guide.replace("Optional local snapshots need compatible Chrome or Edge.",
+            "The native image and window run without any browser.").replace("One command in PowerShell, from this folder",
+            "One command in PowerShell, from this folder. Add --native for the local window,\n"
+            "or --headless for an image without a window. The default uses your preferred browser.")
+    (package / "HOW-TO-START.txt").write_text(guide, encoding="utf8", newline="\r\n")
     sources = "\n".join(f"{sha}  {url}" for url, sha in (PYTHON, NODE))
     (package / ".runtime" / "SOURCES.txt").write_text(
         sources + "\nPython's python314._pth includes the package root for agentwayz imports.\n",
@@ -123,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="A new .zip file, outside the checkout")
     parser.add_argument("--cache", type=Path, help="Optional directory of pinned upstream archives")
+    parser.add_argument("--native", type=Path, help="Directory containing the two Windows Love executables")
     args = parser.parse_args()
     out = args.output.resolve()
     if out.suffix.lower() != ".zip" or out.is_relative_to(ROOT) or out.exists():
@@ -131,7 +148,7 @@ def main():
         package = Path(tmp) / NAME
         cache = args.cache or Path(tmp)
         cache.mkdir(parents=True, exist_ok=True)
-        bundle(package, cache)
+        bundle(package, cache, args.native)
         out.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(out, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             for file in sorted(p for p in package.rglob("*") if p.is_file()):

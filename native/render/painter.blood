@@ -1,0 +1,155 @@
+// A portable offscreen canvas for the map. No native window, GPU or font service.
+namespace render
+
+priv fn larger(a: i32, b: i32) -> i32 { if a > b { a } else { b } }
+priv fn smaller(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
+priv fn capped(x: i32, a: i32, b: i32) -> i32 { larger(a,smaller(x,b)) }
+
+pub struct Canvas {
+    width: i32,
+    height: i32,
+    pixels: Vec<u32>,
+}
+
+pub fn Canvas.new(width: i32, height: i32, background: u32) -> Canvas {
+    let w = capped(width,1,8192)
+    let h = capped(height,1,8192)
+    Canvas { width: w, height: h, pixels: Vec.filled((w*h).to_u64(),background) }
+}
+
+@inline
+priv fn blend(a: u32, b: u32, coverage: i32) -> u32 {
+    if coverage >= 256 { return b }
+    if coverage <= 0 { return a }
+    let t = coverage.to_u32()
+    let k = 256u32 - t
+    let rb = ((a & 0xff00ff) * k + (b & 0xff00ff) * t + 0x800080) >> 8
+    let g = ((a & 0xff00) * k + (b & 0xff00) * t + 0x8000) >> 8
+    (rb & 0xff00ff) | (g & 0xff00)
+}
+
+@inline
+priv fn tint(mut c: Canvas, x: i32, y: i32, color: u32, coverage: i32) {
+    if x >= 0 && y >= 0 && x < c.width && y < c.height && coverage > 0 {
+        let i = (y*c.width+x).to_u64()
+        c.pixels[i] = blend(c.pixels[i],color,coverage)
+    }
+}
+
+priv fn span(mut c: Canvas, x0: i32, x1: i32, y: i32, color: u32) {
+    if y < 0 || y >= c.height { return }
+    let start = larger(x0,0)
+    let end = smaller(x1,c.width)
+    if end <= start { return }
+    let base = y*c.width
+    for off in (base+start).to_u64()..(base+end).to_u64() {
+        c.pixels[off] = color
+    }
+}
+
+/// Draws a rounded rectangle. The straight edges align with pixel boundaries.
+pub fn Canvas.rect(mut c: Canvas,x: i32,y: i32,w: i32,h: i32,radius: i32,color: u32) {
+    if w <= 0 || h <= 0 { return }
+    let r = capped(radius,0,smaller(w,h)/2)
+    let row = larger(y,0)
+    let top = y + r
+    let bottom = y + h - r
+    let end = smaller(y+h,c.height)
+    while row < end {
+        if row >= top && row < bottom {
+            span(mut c,x,x+w,row,color)
+        } else {
+            let dy = (if row < top { top - row } else { row - bottom + 1 }).to_f64()-0.5
+            let rf = r.to_f64()
+            let inset = ((rf-(rf*rf-dy*dy).sqrt())*256.0).to_i32()
+            let first = x + inset / 256
+            let last = x + w - 1 - inset / 256
+            let amount = 256 - inset % 256
+            tint(mut c,first,row,color,amount)
+            tint(mut c,last,row,color,amount)
+            span(mut c,first+1,last,row,color)
+        }
+        row += 1
+    }
+}
+
+/// A disk with its center at the given pixel boundary.
+pub fn Canvas.dot(mut c: Canvas,x: i32,y: i32,radius: i32,color: u32) {
+    if radius <= 0 { return }
+    c.rect(x-radius,y-radius,radius*2,radius*2,radius,color)
+}
+
+/// Round caps and subpixel coverage on both edges. Horizontal and vertical runs
+/// use the same cap centers, including at odd stroke widths.
+pub fn Canvas.line(mut c: Canvas,x1: i32,y1: i32,x2: i32,y2: i32,width: i32,color: u32) {
+    if width <= 0 { return }
+    let r = (width+1)/2
+    let left = larger(smaller(x1,x2)-r,0)
+    let right = smaller(larger(x1,x2)+r,c.width)
+    let top = larger(smaller(y1,y2)-r,0)
+    let bottom = smaller(larger(y1,y2)+r,c.height)
+    if left >= right || top >= bottom { return }
+    let dx = (x2-x1).to_f64()
+    let dy = (y2-y1).to_f64()
+    let inv = if dx==0.0 && dy==0.0 {0.0} else {1.0/(dx*dx+dy*dy)}
+    let radius = width.to_f64()*0.5+0.5
+    let row = top
+    while row < bottom {
+        let yy = (row-y1).to_f64()+0.5
+        let a = if dy == 0.0 { left } else {
+            let mid = x1.to_f64() + yy*dx/dy
+            let half = radius*(1.0+(dx/dy)*(dx/dy)).sqrt()
+            larger(left,(mid-half-1.0).to_i32())
+        }
+        let b = if dy == 0.0 { right } else {
+            let mid = x1.to_f64() + yy*dx/dy
+            let half = radius*(1.0+(dx/dy)*(dx/dy)).sqrt()
+            smaller(right,(mid+half+1.0).to_i32())
+        }
+        let col = a
+        while col < b {
+            let xx = (col-x1).to_f64()+0.5
+            let rate = (xx*dx+yy*dy)*inv
+            let t = if rate < 0.0 { 0.0 } else if rate > 1.0 { 1.0 } else { rate }
+            let u = xx-dx*t
+            let v = yy-dy*t
+            let alpha = ((radius-(u*u+v*v).sqrt())*256.0).to_i32()
+            tint(mut c,col,row,color,alpha)
+            col += 1
+        }
+        row += 1
+    }
+}
+
+priv fn chunk(mut out: std.bytes.Bytes, name: [u8], data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(name)
+    out.push_bytes(data)
+    out.push_u32_be(std.hash.crc32_from(std.hash.crc32(name),data))
+}
+
+/// 8-bit truecolor PNG, RFC 1950 stream. Every scanline uses filter None.
+pub fn Canvas.png(c: Canvas) -> std.bytes.Bytes {
+    let raw = std.bytes.Bytes.with_capacity(((3*c.width+1)*c.height).to_u64())
+    let width = c.width.to_u64()
+    for y in 0..c.height.to_u64() {
+        raw.push_byte(0)
+        for i in y*width..(y+1)*width {
+            let color = c.pixels[i]
+            raw.push_byte(((color>>16)&255).to_u8())
+            raw.push_byte(((color>>8)&255).to_u8())
+            raw.push_byte((color&255).to_u8())
+        }
+    }
+    let packed = std.compress.deflate.deflate_zlib_level(raw.view_of(),1)
+    let info = std.bytes.Bytes.new()
+    info.push_u32_be(c.width.to_u32())
+    info.push_u32_be(c.height.to_u32())
+    info.push_bytes(b"\x08\x02\x00\x00\x00")
+    let out = std.bytes.Bytes.with_capacity(packed.len()+57)
+    out.push_bytes(b"\x89PNG\r\n\x1a\n")
+    chunk(mut out,b"IHDR",info.view_of())
+    chunk(mut out,b"IDAT",packed[..])
+    chunk(mut out,b"IEND",b"")
+    out
+}

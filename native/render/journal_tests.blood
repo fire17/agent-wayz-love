@@ -1,0 +1,68 @@
+namespace render
+
+test "Journal verifies order and keeps the newest state for each active waypoint" {
+    let s = "{\"n\":1,\"o\":{\"op\":\"map\",\"title\":\"Route\"}}\n"
+    s.push("{\"n\":2,\"o\":{\"op\":\"said\",\"text\":\"x y z\",\"phrases\":[{\"n\":1},{\"n\":2},{\"n\":3}]}}\n")
+    s.push("{\"n\":3,\"o\":{\"op\":\"area\",\"id\":\"a\",\"title\":\"Town\"}}\n")
+    s.push("{\"n\":4,\"o\":{\"op\":\"place\",\"id\":\"t\",\"title\":\"A\",\"in\":\"a\",\"said\":[\"1-2\",3]}}\n")
+    s.push("{\"n\":5,\"o\":{\"op\":\"place\",\"id\":\"u\",\"title\":\"B\",\"after\":[\"t\"]}}\n")
+    s.push("{\"n\":6,\"o\":{\"op\":\"change\",\"id\":\"a\",\"title\":\"City\"}}\n")
+    s.push("{\"n\":7,\"by\":\"Ada\",\"o\":{\"op\":\"drive\",\"id\":\"t\"}}\n")
+    s.push("{\"n\":8,\"by\":\"Ada\",\"o\":{\"op\":\"arrive\",\"id\":\"t\",\"text\":\"Tested\"}}\n")
+    s.push("{\"n\":9,\"by\":\"Ben\",\"o\":{\"op\":\"step\",\"id\":\"u\"}}\n")
+    s.push("{\"n\":10,\"o\":{\"op\":\"place\",\"id\":\"v\"}}\n")
+    s.push("{\"n\":11,\"o\":{\"op\":\"drop\",\"id\":\"v\"}}\n")
+    assert decode(s) is .Some(_)
+    if decode(s) is .Some(r) {
+        assert r.title == "Route" && r.rev == 11 && r.phrases == 3 && r.stops.len() == 2
+        assert r.stops[0].title == "A" && r.stops[0].area == "City" && r.stops[0].last == 8
+        assert r.stops[0].refs.len() == 3 && r.stops[0].refs[1] == 2
+        assert r.stops[0].state == "arrived" && r.stops[0].text == "Tested"
+        assert r.stops[1].after[0] == "t" && r.stops[1].state == "driving"
+        assert r.stops[1].who == "Ben"
+    }
+}
+
+test "An unfinished write, invalid envelope or a gap cannot yield a new frame" {
+    assert decode("") is .None
+    assert decode("{\"n\":1,\"o\":{\"op\":\"map\"}}") is .None
+    assert decode("{\"n\":1,\"o\":{\"op\":\"map\"}}\n{\"n\":2,") is .None
+    assert decode("{\"n\":1,\"o\":{\"op\":\"map\"}} other\n") is .None
+    assert decode("{\"n\":2,\"o\":{\"op\":\"map\"}}\n") is .None
+    assert decode("{\"n\":1,\"o\":{\"op\":\"drive\",\"id\":\"missing\"}}\n") is .None
+}
+
+test "Only the newest source-linked review determines scores" {
+    let s = "{\"n\":1,\"o\":{\"op\":\"said\",\"text\":\"A B C D\",\"phrases\":[{\"n\":1}]}}\n"
+    s.push("{\"n\":2,\"kind\":\"rainbow\",\"o\":{\"op\":\"rainbow\",\"revision\":1,\"review\":{\"batches\":[{\"name\":\"Track\",\"items\":[{\"id\":\"first\",\"ask\":\"הפעלת רכבת\",\"refs\":[\"P1\"],\"plot\":\"A\",\"scores\":[5,5,5],\"next\":\"Check\"}]}]}}}\n")
+    s.push("{\"n\":3,\"kind\":\"rainbow\",\"o\":{\"op\":\"rainbow\",\"revision\":2,\"review\":{\"batches\":[{\"name\":\"Track\",\"items\":[{\"id\":\"first\",\"ask\":\"הפעלת רכבת\",\"refs\":[\"P1\"],\"plot\":\"A\",\"scores\":[3,null,\"na\"],\"next\":\"Check\"},{\"id\":\"withdrawn\",\"ask\":\"הפעלת רכבת\",\"refs\":[\"P1\"],\"plot\":\"A\",\"scores\":[5,5,5],\"next\":\"Check\",\"state\":\"withdrawn\"}]}]}}}\n")
+    s.push("{\"n\":4,\"kind\":\"note\",\"o\":{\"op\":\"rainbow\",\"revision\":3,\"review\":{\"batches\":[{\"name\":\"Track\",\"items\":[{\"id\":\"wrong\",\"ask\":\"הפעלת רכבת\",\"refs\":[\"P1\"],\"plot\":\"A\",\"scores\":[5,5,5],\"next\":\"Check\"}]}]}}}\n")
+    assert decode(s) is .Some(_)
+    if decode(s) is .Some(r) {
+        assert r.rev == 4 && r.review == 2 && r.goals.len() == 1
+        assert r.goals[0].title == "הפעלת רכבת" && r.goals[0].refs[0] == 1
+        assert r.goals[0].scores[0] == 3 && r.goals[0].scores[1] == -1 && r.goals[0].scores[2] == -2
+    }
+    s.push("{\"n\":5,\"kind\":\"rainbow\",\"o\":{\"op\":\"rainbow\",\"revision\":3,\"review\":{\"batches\":[{\"name\":\"Track\",\"items\":[{\"id\":\"bad\",\"ask\":\"הפעלת רכבת\",\"refs\":[\"P1\"],\"plot\":\"A\",\"scores\":[2,6,2],\"next\":\"Check\"}]}]}}}\n")
+    assert decode(s) is .None
+}
+
+test "The next frame reflects corrections and moved detail without inventing approval" {
+    let s = "{\"n\":1,\"o\":{\"op\":\"said\",\"text\":\"A B C D\",\"phrases\":[{\"n\":1},{\"n\":2},{\"n\":3},{\"n\":4}]}}\n"
+    s.push("{\"n\":2,\"o\":{\"op\":\"place\",\"id\":\"a\",\"said\":[1],\"meant\":[1,2]}}\n")
+    s.push("{\"n\":3,\"o\":{\"op\":\"place\",\"id\":\"b\",\"oneway\":true}}\n")
+    s.push("{\"n\":4,\"by\":\"you\",\"o\":{\"op\":\"yes\",\"id\":\"b\"}}\n")
+    s.push("{\"n\":5,\"o\":{\"op\":\"layer\",\"id\":\"a\",\"key\":\"L3\",\"slot\":\"color\",\"refs\":[3]}}\n")
+    s.push("{\"n\":6,\"o\":{\"op\":\"layer\",\"id\":\"a\",\"key\":\"L4\",\"slot\":\"color\",\"refs\":[4]}}\n")
+    assert decode(s) is .Some(_)
+    if decode(s) is .Some(r) {
+        assert r.stops[0].refs.len() == 3 && r.stops[0].refs[2] == 4
+        assert !r.stops[1].held
+    }
+    s.push("{\"n\":7,\"o\":{\"op\":\"layer_move\",\"id\":\"b\",\"key\":\"L4\"}}\n")
+    assert decode(s) is .Some(_)
+    if decode(s) is .Some(r) {
+        assert r.stops[0].refs[2] == 3
+        assert r.stops[1].refs[0] == 4 && r.stops[1].held
+    }
+}

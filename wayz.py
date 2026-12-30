@@ -50,7 +50,17 @@ def main(args):
 
 if __name__ == "__main__":
     try:
+        preview = sys.argv[1:2] == ["--image"]
+        if preview:
+            from agentwayz import onboarding
+            del sys.argv[1]
+            if len(sys.argv) < 3 or not follow.MAP.fullmatch(sys.argv[2]) or sys.argv[1] in (
+                    "start","snapshot","stop","pause","watch","open","demo","_serve"):
+                raise board.Refused("Use --image COMMAND MAP ... for a map operation or snapshot MAP directly.")
+            onboarding.owner(sys.argv[2])
         main(sys.argv[1:])
+        if preview:
+            onboarding.image_after(sys.argv[1:])
     except (board.Refused, FileNotFoundError) as error:
         sys.exit(str(error))
     except KeyboardInterrupt:
