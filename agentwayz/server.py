@@ -347,14 +347,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not (got := self.mine()):
             return
         url, q = got
-        if url.path in ("/world.js", "/live.js", "/story.js", "/wayz", "/inspect"):
+        if url.path in ("/story.js", "/wayz", "/inspect"):
             from . import engine
             origin = "http://" + self.headers["Host"]
             if url.path in ("/wayz", "/inspect"):
                 if not self.headers["Host"] in ("127.0.0.1:" + str(self.server.server_port), "localhost:" + str(self.server.server_port)):
                     return self.reply(403, {"error":"Local only"})
                 return self.reply(200, engine.studio(origin), "text/html; charset=utf-8")
-            return self.reply(200, engine.sources(PAGE)[url.path], "application/javascript")
+            return self.reply(200, engine.story(PAGE), "application/javascript")
         if url.path.startswith("/routes/"):
             if (getattr(APP,"following",False) or (board.HOME/follow.BINDING).exists() or
                     self.headers.get("Sec-Fetch-Site","same-origin")!="same-origin" or

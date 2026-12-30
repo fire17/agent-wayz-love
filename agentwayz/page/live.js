@@ -109,7 +109,7 @@ class Live extends Story {
   /* The person said no to it: nobody drives there, and the road leads past it. `over`: nobody waits for it any more. As board.py judges it */
   refused(id, t) { return !!this.signs(id, t).no && !this.arrived(id, t); }
   arrived(id, t) { return this.latest(id, t)?.op === 'arrive'; }
-  latest(id, t) { const s = this.trips.get(id)?.findLast(s => s.t <= t); return s?.op === 'drop' ? undefined : s; }
+  latest(id, t) {return LoveDrive.latest(this.trips.get(id),t)}
   over(id, t) { return this.arrived(id, t) || this.refused(id, t); }
   /* who drives there: whoever was named or drove last */
   driver(id, t) { const at = this.latest(id, t), mine = this.ops.filter(o => o.t <= t && o.o.id === id), op = mine.slice(mine.findLastIndex(o => o.o.op === 'drop') + 1).findLast(o => o.o.who != null && ['place', 'change'].includes(o.o.op)); return (at && (!op || at.n > op.n) ? at.who : op?.o.who) || ''; }
@@ -122,7 +122,7 @@ class Live extends Story {
   settled(t) { return this.graph(t); }
   chapter() { return this.chapters[0]; }
 
-  halted(t) { const h = this.halts.findLast(h => t >= h && t < h + HALT); return h === undefined ? 0 : 1 - (t - h) / HALT; }
+  halted(t) {return LoveDrive.halted(this.halts,t)}
 
   /* how one of the crew is at a moment, and since when; nothing is known before its session was first looked at */
   mood(name, t) { return this.states.get(name)?.findLast(s => s.t <= t) || null; }
@@ -134,33 +134,7 @@ class Live extends Story {
     const list = this.states.get(name) || []; list.forEach((s, i) => { if (s.is === 'works') return; const a = Math.max(from, s.t), b = Math.min(to, list[i + 1]?.t ?? to); if (b > a) sum += b - a; }); return sum;
   }
 
-  place(id, t) {
-    const out = { state: 'mapped', drive: 0, dream: 0, tier: 0, tries: 1 }, trip = this.trips.get(id), size = this.graph(t).places.get(id)?.size || 2;
-    if (this.imagine && t >= this.imagine.s) {
-      const r = this.imagine.plan.times.get(id), k = (this.imagine.e - this.imagine.s) / (this.imagine.plan.total || 1);
-      if (r) out.dream = clamp((t - this.imagine.s - r.s * k) / Math.max(.15, (r.e - r.s) * k)) * clamp((this.imagine.e + 2.5 - t) / .8);
-    }
-    if (!trip) return out;
-    let from = null, share = null, at = null;
-    for (const s of trip) {
-      if (s.t > t) break;
-      if (s.op === 'drop') { at = from = null; out.tier = 0; delete out.who; continue; }
-      at = s; out.tier = this.tier(s.who); out.who = s.who;
-      if ((s.op === 'drive' && at?.op !== 'wait') && from === null || (['step', 'wait'].includes(s.op) && from === null)) from = s.t;
-      if (s.op === 'back') from = null;
-    }
-    if (!at || at.op === 'back') return at ? { ...out, state: 'mapped' } : out;
-    /* how long is left nobody knows, so a driver slows down as it nears and never claims to have arrived */
-    const run = (now, start) => .1 + .74 * (1 - Math.exp(-Math.max(0, now - start - this.stood(out.who, start, now)) / (WORK[size] * 45)));
-    const begin = from ?? at.t;
-    if (at.op === 'arrive') {
-      const had = from === null ? 0 : run(at.t, begin), u = clamp((t - at.t) / 1.1);
-      if (u < 1) return { ...out, state: 'driving', drive: mix(had, 1, ease(u)) };
-      return { ...out, state: 'arrived', drive: 1, since: t - at.t - 1.1 };
-    }
-    if (at.op === 'block') return { ...out, state: 'blocked', drive: Math.min(.7, run(at.t, begin)) };
-    return { ...out, state: 'driving', drive: run(at.op === 'wait' ? at.t : t, begin), waits: at.op === 'wait' };
-  }
+  place(id, t) {return LoveDrive.place(this,id,t)}
 
   /* where each of the crew is, and what it is doing */
   people(t, pulse) {

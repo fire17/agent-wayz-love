@@ -160,24 +160,24 @@ function mood(c, x, y, s, how, t, look, tier) {
 /* ── the camera ─────────────────────────────────────────────────────────── */
 
 class Camera {
-  constructor() { this.x = 0; this.y = 0; this.k = 1; this.free = false; this.ready = false; }
-  toward(b, view, dt, jump) {
-    const k = clamp(Math.min(view.w / (b.w || 1), view.h / (b.h || 1)), .004, 2), x = b.x + b.w / 2, y = b.y + b.h / 2;
-    const e = jump || !this.ready ? 1 : 1 - Math.exp(-dt * 2.6);
-    const old = this.k, way = Math.hypot(x - this.x, y - this.y) * old + Math.abs(k - old) * 900;
-    this.k = mix(old, k, e);
-    // Keep the destination approaching in screen space, even on a long zoom in.
-    const remaining = (1-e) * Math.min(1, old / this.k);
-    this.x = x + (this.x - x) * remaining; this.y = y + (this.y - y) * remaining;
-    this.ready = true; return way;
-  }
-  screen(x, y, view) { return [view.x + view.w / 2 + (x - this.x) * this.k, view.y + view.h / 2 + (y - this.y) * this.k]; }
-  world(x, y, view) { return [this.x + (x - view.x - view.w / 2) / this.k, this.y + (y - view.y - view.h / 2) / this.k]; }
-  zoom(f, x, y, view) {
-    const [wx, wy] = this.world(x, y, view); this.k = clamp(this.k * f, .002, 3.2);
-    const [nx, ny] = this.world(x, y, view); this.x += wx - nx; this.y += wy - ny; this.free = true;
-  }
+ constructor(){this.x=0;this.y=0;this.k=1;this.free=false;this.ready=false}
+ toward(bounds,view,dt,jump){
+  const distance=LoveDrive.camera(this,view,bounds,0,dt,Number(!!jump||!this.ready))
+  this.ready=true
+  return distance
+ }
+ screen(x,y,v){
+  return [LoveDrive.axis(0,v.x,v.w,this.x,this.k,x),LoveDrive.axis(0,v.y,v.h,this.y,this.k,y)]
+ }
+ world(x,y,v){
+  return [LoveDrive.axis(1,v.x,v.w,this.x,this.k,x),LoveDrive.axis(1,v.y,v.h,this.y,this.k,y)]
+ }
+ zoom(factor,x,y,v){
+  LoveDrive.camera(this,v,{x,y,w:0,h:0},1,factor,0)
+  this.free=true
+ }
 }
+
 
 /* Areas and columns, shared by Streets and Nest: how deep a place is decides how far along it stands; its area decides the row.
    Areas that never meet may share a row, so the map stays compact. */

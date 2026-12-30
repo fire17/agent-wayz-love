@@ -69,41 +69,7 @@ function graphAt(ops, count) {
     if(prev&&(r.corrects||['language','format','color','time'].includes(r.slot)))prev.active=false;
     effective.set(k,r);
   }
-  for (const p of g.places.values()) p.needs = p.after.filter(d => g.places.has(d));
-  for (const p of g.places.values()) p.roads = p.needs.filter(d => !p.needs.some(e => e !== d && reaches(g, d, e)));   // draw only the roads that say something new
-  // Unassigned suggestions on an organized drive have reading order, but
-  // cannot replace its destination or displace a district. Explicit links win.
-  const grouped=new Set(),used=new Set();
-  for(const p of g.places.values()){
-    if(g.areas.has(p.in))grouped.add(p.map);
-    for(const id of p.needs)used.add(id);
-  }
-  for(const p of g.places.values()){
-    p.incoming=!!(grouped.has(p.map)&&p.draft&&!p.in&&!p.after.length&&!used.has(p.id));
-  }
-  // A sequence provides reading order without imposing a prerequisite.
-  for (const p of g.places.values()) {
-    const prior = g.places.get(p.follows);
-    if (!p.incoming && !p.needs.length && prior && !prior.incoming && prior.order < p.order && !reaches(g,p.id,prior.id)) {
-      p.roads = [prior.id]; p.sequence = true;
-    }
-  }
-  const depth = new Map();
-  const deep = (id, seen = new Set()) => {
-    if (depth.has(id)) return depth.get(id);
-    if (seen.has(id)) return 0;
-    seen.add(id);
-    const p = g.places.get(id);
-    const v = 1 + Math.max(-1, ...(p.sequence ? p.roads : p.needs).map(d => deep(d, seen)));
-    depth.set(id, v);
-    return v;
-  };
-  for (const id of g.places.keys()) g.places.get(id).depth = deep(id);
-  for (const m of g.maps) {                                              // the destination: the last place nobody waits for
-    const mine = [...g.places.values()].filter(p => p.map === m.id);
-    const ends = mine.filter(p => !p.incoming && !mine.some(q => q.needs.includes(p.id)));
-    m.end = ends.sort((a, b) => b.depth - a.depth || b.order - a.order)[0]?.id;
-  }
+  LoveDrive.routes(g)
   return g;
 }
 
@@ -116,29 +82,7 @@ function reaches(g, from, to, seen = new Set()) {                         // is 
 
 /* ── driving in the head ────────────────────────────────────────────────── */
 
-function schedule(g, minutes, { lanes = 0, from = () => 0 } = {}) {
-  const left = new Set(g.places.keys()), out = new Map(), tail = new Map();
-  const behind = id => {
-    if (!tail.has(id)) { tail.set(id, 0); tail.set(id, minutes(g.places.get(id)) + Math.max(0, ...[...g.places.values()].filter(q => q.needs.includes(id)).map(q => behind(q.id)))); }
-    return tail.get(id);
-  };
-  let now = 0, guard = 0;
-  while (left.size && guard++ < 2000) {
-    const busy = [...out.values()].filter(r => r.e > now + 1e-6).length;
-    const free = [...left].filter(id => from(id) <= now + 1e-6 && g.places.get(id).needs.every(d => out.has(d) && out.get(d).e <= now + 1e-6)).sort((a, b) => behind(b) - behind(a));
-    for (const id of free.slice(0, lanes ? Math.max(0, lanes - busy) : undefined)) { out.set(id, { s: now, e: now + minutes(g.places.get(id)) }); left.delete(id); }
-    const next = [...[...out.values()].map(r => r.e), ...[...left].map(from)].filter(t => t > now + 1e-6);
-    if (!next.length) break;
-    now = Math.min(...next);
-  }
-  let at = [...out].sort((a, b) => b[1].e - a[1].e)[0]?.[0];
-  const chain = new Set();
-  while (at) { chain.add(at); at = g.places.get(at).needs.filter(d => out.has(d)).sort((a, b) => out.get(b).e - out.get(a).e)[0]; }
-  const total = Math.max(0, ...[...out.values()].map(r => r.e));
-  const wide = Math.max(0, ...[...out.values()].map(r => [...out.values()].filter(q => q.s <= r.s && q.e > r.s).length));
-  return { times: out, total, chain, wide };
-}
-
+function schedule(g, minutes, opts){return LoveDrive.schedule(g,minutes,opts)}
 /* ── the story ──────────────────────────────────────────────────────────── */
 
 class Story {
@@ -233,7 +177,7 @@ class Story {
     return { minutes: plan.total, cost, work, wide: plan.wide };
   }
 
-  count(t) { let n = 0; while (n < this.ops.length && this.ops[n].t <= t) n++; return n; }
+  count(t) { return LoveDrive.seek(this.ops,t); }
   graph(t) {
     const n = this.count(t);
     if (!this.graphs.has(n)) this.graphs.set(n, graphAt(this.ops, n));

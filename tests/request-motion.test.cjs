@@ -4,9 +4,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'),vm=require('node:vm');
 const source=name=>fs.readFileSync(require.resolve('../agentwayz/page/'+name+'.js'),'utf8');
 
+const drive=fs.readFileSync(require.resolve('../love/love.js'),'utf8')
+  .replace('__MODULE__',fs.readFileSync(require.resolve('../love/drive.wasm')).toString('base64'));
+
 function scene() {
-  const reduced={matches:false}, realm=vm.createContext({matchMedia:()=>reduced});
-  vm.runInContext(source('story')+'\n'+source('request-motion'),realm);
+  const reduced={matches:false}, realm=vm.createContext({atob,matchMedia:()=>reduced});
+  vm.runInContext(drive+';\n'+source('story')+'\n'+source('request-motion'),realm);
   const {graphAt,RequestMotion:m}=realm;
   const log=[], spots=new Map([['destination',{x:400,y:80}],['one',{x:400,y:80}],['two',{x:400,y:80}]]);
   const pos=new Map([['destination',{x:400,y:80}],['one',{x:0,y:40}],['two',{x:20,y:40}]]);

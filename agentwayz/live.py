@@ -14,8 +14,6 @@ class View(server.Handler):
             return self.reply(403,{'error':'Local requests only'})
         return super().do_POST()
     def reply(self,code,body,kind='application/json',extra=None):
-        if kind.startswith('text/html') and isinstance(body,bytes):
-            body=body.replace(b'<title>Agent Wayz</title>',b'<title>Agent Wayz \xc2\xb7 Love</title>')
         # The Wayz handler can reject an expired page before reading its POST.
         # Do not reuse that socket for another navigation.
         if self.command=='POST':
@@ -78,7 +76,7 @@ def display(mid, show, incoming):
         if binding["mid"] != mid or (binding["runtime"] != "manual" and
                 conversation.identity(binding["runtime"])[1] != binding["sid"]):
             raise board.Refused("Open this map from the owning conversation")
-        engine.sources(server.PAGE)
+        engine.story(server.PAGE)
         server.APP = types.SimpleNamespace(key=secrets.token_hex(20), following=True, look_at=lambda *a: None)
         with ThreadingHTTPServer(("127.0.0.1", 0), View) as httpd:
             httpd.mid = mid
