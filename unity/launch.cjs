@@ -38,7 +38,8 @@ function windowsWorkspace(home,create){
  const script=`
  $ErrorActionPreference = 'Stop'
  $root = $env:WAYZ_ROOT
- $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+ $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+ $sid = $identity.User
  if ($env:WAYZ_CREATE -eq '1') {
    $acl = [Security.AccessControl.DirectorySecurity]::new()
    $acl.SetOwner($sid)
@@ -59,10 +60,18 @@ function windowsWorkspace(home,create){
      $acl = [IO.File]::GetAccessControl($path)
    }
    $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
-   if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $sid -or !$rules.Count) { throw 'Unowned workspace' }
+   $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+   # Elevated Windows tokens can assign their default Administrators owner
+   # to child files. The private root must still be owned by this account.
+   $adminChild = $path -ne $root -and $owner -eq 'S-1-5-32-544' -and $identity.Owner.Value -eq $owner
+   if ($owner -ne $sid.Value -and !$adminChild) { throw 'Unexpected workspace owner' }
+   $accountAccess = $false
    foreach ($rule in $rules) {
-     if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($sid.Value,'S-1-5-18','S-1-5-32-544')) { throw 'Shared workspace' }
+     if ($rule.AccessControlType -ne 'Allow') { continue }
+     if ($rule.IdentityReference.Value -notin @($sid.Value,'S-1-5-18','S-1-5-32-544')) { throw 'Shared workspace' }
+     if ($rule.IdentityReference.Value -eq $sid.Value -and (!$adminChild -or $rule.IsInherited)) { $accountAccess = $true }
    }
+   if (!$accountAccess) { throw 'Missing private account access' }
    if ($directory) {
      foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($path)) { $pending.Push($entry) }
    }
