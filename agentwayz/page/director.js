@@ -60,7 +60,7 @@ window.director=(()=>{
     try{
       const data=await post('view',{map:id,...(changes?{rev:cfg.rev,...changes}:{})});
       if(story!==previous||data.rev<cfg.rev)return;
-      if(data.rev!==cfg.rev){lastUpdate=-2;lastKey='';}
+      if(data.rev!==cfg.rev){lastUpdate=-2;lastKey='';app.touched=performance.now();}
       cfg=data;if(changes)refresh++;
     }catch(e){if(changes)throw e;}
   }
@@ -132,6 +132,18 @@ window.director=(()=>{
     const c=cfg.cue;
     return app.pinned&&!story?.ended&&c?.until>Date.now()/1000?c:null;
   }
+  function pollCamera(t){
+    if(!reading&&t-lastRead>1.25&&!document.hidden&&able('camera')){
+      lastRead=t;reading=true;request().finally(()=>reading=false);
+    }
+  }
+  // Camera cues and automatic return have deadlines even on a stationary map.
+  function due(){
+    const t=now();
+    pollCamera(t);
+    return (manual && t-manual.at>=timeout()) || (returning>0 && t>=returning) ||
+      (!manual && shot && plan.next(rows,shot,seen,t,prefs.pace||1)?.id!==shot.id);
+  }
   function frame(S){
     if(window.stationZoom?.active()){stationZoom.center(S);return;}
     if(window.wayzHome?.active())return;
@@ -141,9 +153,7 @@ window.director=(()=>{
       if(!window.geography?.adopt(S)){window.mapMotion?.stop();window.mapMotion?.setFull(false);}
     }
     window.mapMotion?.tick(S);
-    if(!reading&&t-lastRead>1.25&&!document.hidden&&able('camera')){
-      lastRead=t;reading=true;request().finally(()=>reading=false);
-    }
+    pollCamera(t);
     if(t-lastUpdate>.32||S.story.last!==refresh||previousPin!==app.pinned){
       rows=plan.rank(S,cfg,prefs.agent);lastUpdate=t;refresh=S.story.last;
       if(previousPin!==app.pinned){shot=null;seen.clear();previousPin=app.pinned;lastPick='';returning=0;}
@@ -173,6 +183,7 @@ window.director=(()=>{
       else if(S.g.places.has(manual.id)){target=manual.id;bounds=plan.bounds(S,target,manual.type);}
       else {manual=null;app.goto='';}
     }
+    if(returning && t>=returning)returning=0;
     if(!bounds&&t<returning)bounds=north(S);
     if(!bounds&&cue){
       if(cue.id==='overview'){bounds=S.full;target='';}
@@ -390,7 +401,7 @@ window.director=(()=>{
     if(!geo)window.zoomLens?.paint(S,{target,rows,star:s,manual});
     else window.zoomLens?.close();
   }
-  return {frame,paint,go,focus,panel,star,request,explore,icon,btn,text,
+  return {due,frame,paint,go,focus,panel,star,request,explore,icon,btn,text,
     // An opt-in lettering preview borrows the camera without changing its saved mode.
     saveView(){
       const saved=manual&&{...manual},owner=story;

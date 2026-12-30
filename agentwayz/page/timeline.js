@@ -750,6 +750,7 @@ const driveTimeline = (() => {
     ev.preventDefault();ev.stopImmediatePropagation();
   },true);
 
+  let replayStamp;
   function paint(S){
     const s=S.story;
     if(s!==story || revision!==(s.board?s.last:s.ops.length))rebuild(s);
@@ -789,7 +790,8 @@ const driveTimeline = (() => {
     text($('#dt-clock small'),data.base&&!relative?duration(t)+' in':'Elapsed');
     back.hidden=!(s.board&&!s.ended&&!app.pinned);
     if(!back.hidden){
-      const stamp=new Date((s.t0+t)*1000).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      replayStamp ||= new Intl.DateTimeFormat([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      const stamp=replayStamp.format((s.t0+t)*1000);
       text(back,'Replay · '+stamp+'  ↗  '+(app.tracking==='Paused'?'Latest':'Back to live'));
     }
     const atEnd=story.ended && pinned();

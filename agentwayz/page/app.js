@@ -111,7 +111,21 @@ function writeWords() {
 function fromWords(n) { const c = app.story.cover(app.t).get(n); if(c?.layer)return waypointLayers.open(c.layer,true); if (c?.places.length) pick(c.places[0], n); }
 
 function paintWords(S) {
-  const { story, t } = S, key = story.count(t) + '/' + [...app.hot].join() + '/' + (story.messages.some(m => t >= m.s && t < m.typed + .1) ? t.toFixed(2) : story.messages.filter(m => t >= m.s).length) + (story.chapter(t)?.name === 'Check');
+  const { story, t } = S;
+  // The transcript changes at phrase boundaries, even on a high refresh display.
+  // Keep animating as long as new words are due, without rebuilding the legend
+  // or touching every old message on each intermediate frame.
+  let count = 0, progress = '';
+  for (const m of story.messages) {
+    if (t < m.s) continue;
+    count++;
+    if (t < m.typed + .1) {
+      const seen = (t - m.s) / Math.max(.01, m.typed - m.s) * m.text.length;
+      progress += '/' + count + '.' + m.phrases.findLastIndex(ph => ph.a <= seen);
+      if (pinned() && !story.ended && app.tracking !== 'Paused') S.settling = true;
+    }
+  }
+  const key = story.count(t) + '/' + [...app.hot].join() + '/' + count + progress + (story.chapter(t)?.name === 'Check');
   if (key === app.marked) return; app.marked = key;
   const cover = S.cover, n = { said: 0, meant: 0, aside: 0, open: 0 }; let latest = 0;
   for (const m of story.messages) {
@@ -139,7 +153,7 @@ function paintWords(S) {
 /* ── the clock ──────────────────────────────────────────────────────────── */
 
 function jump(t) { app.t = clamp(t, 0, app.story.end); if (app.story.board) { app.pinned = false; app.pos.clear(); app.flyers.clear(); flock.n = null; flock.out.clear(); speed(); } app.flown.clear(); for (const o of app.story.ops) if (o.t < app.t) app.flown.add(o); app.scrolled = 0; }
-function setPlaying(v) { app.playing = v; $('#play').innerHTML = v ? ICON.pause : ICON.play; $('#play').setAttribute('aria-label', v ? 'Pause' : 'Play'); }
+function setPlaying(v) { app.playing = v; mapClock.wake(); $('#play').innerHTML = v ? ICON.pause : ICON.play; $('#play').setAttribute('aria-label', v ? 'Pause' : 'Play'); }
 function speed() {
   const b = $('#speed'), live = app.story?.board && !app.story.ended && app.tracking !== 'Paused';
   b.classList.toggle('now', !!live && app.pinned);
@@ -177,12 +191,21 @@ function moment(dt) {
   if (!app.layouts.has(key)) app.layouts.set(key, w.layout({ story, t }, settled));
   S.L = app.layouts.get(key); S.starts = [...S.L.starts].filter(([id]) => g.maps.some(m => m.id === id)); S.areas = S.L.blocks.filter(b => b.incoming || g.areas.has(b.id)); S.cover = story.cover(t);
   window.RequestMotion?.track(S,app.pos,app.pinned && app.tracking!=='Paused' && !app.streamOffline);
-  for (const [id, to] of S.L.spots) {                                         // places glide to where they belong
-    const at = app.pos.get(id), e = 1 - Math.exp(-dt * 5);
-    if (!at || story.born(id) > t) app.pos.set(id, { ...to }); else { at.x = mix(at.x, to.x, e); at.y = mix(at.y, to.y, e); at.flip = to.flip; at.from = to.from == null ? undefined : mix(at.from ?? to.from, to.from, e); }
+  // Birth and removal use live time. Layout motion also runs while paused.
+  const advancing = pinned() && !story.ended && app.tracking !== 'Paused';
+  const blend = 1 - Math.exp(-dt * 5);
+  for (const [id, to] of S.L.spots) {
+    const at = app.pos.get(id), born = story.born(id);
+    if (advancing && born <= t && t - born < .7) S.settling = true;
+    if (!at || born > t) { app.pos.set(id, { ...to }); continue; }
+    at.x = mix(at.x, to.x, blend); at.y = mix(at.y, to.y, blend); at.flip = to.flip;
+    at.from = to.from == null ? undefined : mix(at.from ?? to.from, to.from, blend);
+    if (Math.abs(at.x - to.x) > .1 || Math.abs(at.y - to.y) > .1) S.settling = true;
+    else { at.x = to.x; at.y = to.y; }
   }
   const drops = new Map(story.ops.filter(o => o.o.op === 'drop' && o.t <= t && t - o.t < 1).map(o => [o.o.id, 1 - (t - o.t)]));
   window.RequestMotion?.move(S,app.pos,drops);
+  if (advancing && drops.size) S.settling = true;
   S.places = [...g.places.values()];
   for (const id of drops.keys()) if (!g.places.has(id)) { const before = [...story.graphs.values()].map(x => x.places.get(id)).find(Boolean); if (before && app.pos.has(id)) S.places.push(before); }
   S.at = id => app.pos.get(id);
@@ -210,6 +233,7 @@ function moment(dt) {
   S.says = []; S.hits = []; S.doing = new Map();
   if (story.board) {
     S.halted = story.halted(t);
+    if (advancing && S.halted) S.settling = true;
     S.pulse = app.pinned && (!app.tracking || ['Following','Manual'].includes(app.tracking)) ? app.pulse[story.id] || {} : null;
     S.people = story.people(t, S.pulse);
     for (const p of S.people) if (p.place && p.text) S.doing.set(p.place, p.text);
@@ -323,6 +347,7 @@ function fly(S) {
     if (o.t > S.t) break; const age = S.t - o.t; if (age > 1.05 || app.flown.has(o) || !['place', 'change'].includes(o.o.op)) continue;
     const at = S.at(o.o.id); if (!at || !S.g.places.has(o.o.id)) continue;
     const how = o.o.said?.length ? 'said' : 'meant', list = numbers(o.o[how]).filter(n => app.spans.has(n)).slice(0, 2), [x1, y1] = S.cam.screen(at.x, at.y, S.view);
+    if (list.length && pinned() && !S.story.ended && app.tracking !== 'Paused') S.moving = true;
     list.forEach((n, i) => {
       const k = clamp((age - i * .08) / .85); if (k <= 0 || k >= 1) return;
       const box_ = app.spans.get(n).getBoundingClientRect(), y0 = clamp(box_.top + box_.height / 2, talk.top + 14, talk.bottom - 14), x0 = clamp(box_.left + box_.width / 2, talk.left + 90, talk.right - 90), e = 1 - Math.pow(1 - k, 3), x = mix(x0, x1, e), y = mix(y0, y1, e) - Math.sin(e * Math.PI) * 60;
@@ -490,6 +515,7 @@ if (window.LIVE) {
   const listen = () => {
     const looks = app.board || kept?.board || (startBoard ? decodeURIComponent(startBoard) : ''), from = new EventSource(`events?key=${window.LIVE}&page=${app.page || ''}&map=${encodeURIComponent(looks)}`);
     from.onmessage = e => {
+      mapClock.wake();
       const d = JSON.parse(e.data); lost = 0; app.streamOffline = false;
       if(d.version&&parent!==window){
         try{parent.wayzVersion?.(window,d.version);}catch{/* Only the local page shell can receive version updates. */}
@@ -576,21 +602,77 @@ function goOn(k) { const own = $('#card .own input'); app.unfinished = null; if 
 
 function fit() { const d = Math.min(2, devicePixelRatio || 1); for (const c of [canvas, over]) { c.width = innerWidth * d; c.height = innerHeight * d; c.getContext('2d').setTransform(d, 0, 0, d, 0, 0); } }
 addEventListener('resize', fit); fit();
-app.touched = 0; for (const k of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'click', 'resize']) addEventListener(k, () => { app.touched = performance.now(); }, { capture: true, passive: true });
+// Only the map owns this clock. Keep the stream and other animation callbacks
+// independent. A pinned live drive can be playing with no motion to paint.
 let before = performance.now();
+const mapClock = (() => {
+  let started = false, pending = null, timer = null, until = 0, hidden = false;
+  const shell = window.frameElement;
+  const suspended = () => hidden || document.hidden || shell?.inert;
+  function stop() {
+    clearTimeout(timer); timer = null;
+    if (pending !== null) cancelAnimationFrame(pending);
+    pending = null;
+  }
+  function wake(ms = 0) {
+    if (!started || suspended()) return;
+    if (ms > 0) until = Math.max(until, performance.now() + ms);
+    clearTimeout(timer); timer = null;
+    if (pending === null) pending = requestAnimationFrame(frame);
+  }
+  function visibility() {
+    stop();
+    if (!suspended()) wake();
+  }
+  function rest() {
+    timer = null;
+    if (suspended()) return;
+    const s = app.story;
+    // Advance wall-time labels without redrawing the street or advancing a
+    // paused playhead. Periodically renew the live view receipt after paint.
+    if (performance.now() - before >= 10000 || app.last?.story !== s) return wake();
+    try {
+      if (window.wayzHome?.active()) wayzHome.tick(app.last);
+      else if (s.board && app.pinned && app.tracking !== 'Paused') {
+        if (s.routes || window.director?.due?.()) return wake();
+        s.end = app.t = Math.max(.01, s.now());
+        driveTimeline.paint({story:s, t:app.t});
+      }
+    } catch { return wake(); }
+    if (pending === null) timer = setTimeout(rest, 1000);
+  }
+  function next(at) {
+    if (suspended() || pending !== null || window.IncomingDemo?.visible()) return;
+    if (!window.wayzHome?.active() &&
+        (at < until || app.live?.busy || (app.playing && !pinned()) ||
+         window.mapMotion?.animating?.() || app.last?.gliding || app.last?.moving || app.last?.settling || app.unfinished)) return wake();
+    if (app.story?.board || window.wayzHome?.active()) timer = setTimeout(rest, 1000);
+  }
+  // Programmatic navigation and asynchronous data also use these two stamps.
+  for (const key of ['touched','news']) {
+    let value = app[key] || 0;
+    Object.defineProperty(app, key, {enumerable:true, configurable:true,
+      get: () => value, set(v) { value = v; wake(key === 'news' ? 350 : 0); }});
+  }
+  for (const type of ['pointermove','pointerdown','pointerup','pointercancel','wheel','keydown',
+      'keyup','click','input','change','resize','focus','hashchange','popstate','pageshow']) {
+    addEventListener(type, () => { app.touched = performance.now(); }, {capture:true, passive:true});
+  }
+  document.addEventListener('visibilitychange', visibility);
+  addEventListener('pagehide', stop);
+  if (shell) new MutationObserver(visibility).observe(shell,{attributes:true,attributeFilter:['inert']});
+  if (window.IntersectionObserver) new IntersectionObserver(([entry]) => {
+    hidden = !entry.isIntersecting; visibility();
+  }).observe(document.documentElement);
+  return {wake, next, begin() { pending = null; return !suspended(); }, start() { started = true; wake(350); }};
+})();
 function picture_(at) {
   // Keep consuming events, but don't move the camera, playhead or render
   // a second full canvas behind the modal. Pinned maps catch up on return.
   if(app.last && window.IncomingDemo?.visible()){before=at;return;}
-  // standing still costs almost nothing, and ordinary work little: this page shares the Mac with a live conversation. As fast as the screen only while the person
-  // touches it, while the camera, a genie or a guide is on its way, and for a moment after something new came onto the map
-  const b_ = app.story.board && app.pinned, calm = b_ && at - app.touched > 5000 && at - (app.news || -1e9) > 2500 && !app.last?.moving && !app.last?.gliding;
-  if(window.wayzHome?.active()&&app.last&&app.story===app.last.story){
-    if(at-before>=280){before=at;wayzHome.tick(app.last);}
-    return;
+  if (window.wayzHome?.active() && app.last && app.story === app.last.story) {
+    before = at; wayzHome.tick(app.last); return;
   }
-  if (app.last && at - before < 14) return;                    // a fast screen asks 120 times a second; 60 are plenty
-  if (b_ ? calm && at - before < (app.last?.people?.some(p => p.is === 'works') ? 33 : app.last?.hits.length ? 90 : 400) : !app.playing && !app.live?.busy && at - app.touched > 1500 && at - before < 500) return;
   const dt = Math.min(.1, Math.max(0, (at - before) / 1000)); before = at; app.now += dt;
   if (app.live?.busy && app.live.t0) app.t = app.live.base + (performance.now() - app.live.t0) / 1000;
   else if(!window.stationZoom?.active())driveTimeline.advance(dt);
@@ -627,13 +709,15 @@ function picture_(at) {
   const head = S.g.title + '|' + goal; if (app.head !== head) { app.head = head; $('#sign h1').textContent = S.g.title; $('#sign p').textContent = goal; $('#sign').dir = RTL.test(goal) ? 'rtl' : 'ltr'; $('#sign').hidden = !S.g.title; }
   app.receipt?.painted(S.story, at);
 }
-/* The heartbeat of the page. A fault in one picture costs that picture and nothing else: the next one always comes, and everything can still be clicked */
+/* The heartbeat of the page. Retry a failed paint on the next frame */
 function frame(at) {
+  if (!mapClock.begin()) return;
   try { picture_(at); } catch (why) {
+    mapClock.wake();
     app.faults = (app.faults || 0) + 1; if (app.fault !== why.message) { app.fault = why.message; console.error('one picture was left out:', why); }
     for (const c of [ctx, octx]) for (let i = 0; i < 60; i++) c.restore();                 // whatever was half drawn is closed again
   }
-  requestAnimationFrame(frame);
+  mapClock.next(at);
 }
 
 const [startWorld, startExample, boardLink, startPanel, startRoutes] = location.hash.slice(1).split('/');
@@ -653,7 +737,7 @@ function start() {
   document.fonts.load('600 16px Rubik').finally(()=>requestAnimationFrame(t=>{
     before = t; app.touched = t; picture_(t);
     document.documentElement.classList.remove('wayz-loading','wayz-delayed');
-    requestAnimationFrame(frame);
+    mapClock.start();
     if(parent!==window){takeOver();parent.postMessage('ready', OURS);}
   }));
 }

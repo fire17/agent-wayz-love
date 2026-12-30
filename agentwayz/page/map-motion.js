@@ -10,7 +10,10 @@ window.mapMotion=(()=>{
   const ready=()=>!!app.last?.story.board;
   const stop=()=>{queued=dx=dy=0;velocity=travel=null;zooming=false;};
   const point=()=>({x,y});
-  const engaged=()=>!!(fingersOnMap.size||travel||velocity||queued||dx||dy);
+  // Holding a contact keeps control of the camera, without consuming frames.
+  // Actual pointer moves and release wake the clock via the capture listeners.
+  const animating=()=>!!(travel||(velocity&&!dragging)||queued||dx||dy);
+  const engaged=()=>!!fingersOnMap.size||animating();
   let full=false,panels=false;
   function setFull(value,keepPanels=false){
     panels=keepPanels;
@@ -40,7 +43,7 @@ window.mapMotion=(()=>{
     app.touched=performance.now();
   }
   function tick(S){
-    if(!engaged())return;
+    if(!animating())return;
     const dt=Math.min(.055,Math.max(.001,S.dt));
     if(travel){
       const t=reduced.matches?1:clamp((performance.now()-travel.at)/travel.ms);
@@ -148,6 +151,6 @@ window.mapMotion=(()=>{
     if(active()||e.defaultPrevented||e.isComposing||$('dialog[open]')||e.target.closest?.('input,select,textarea,[contenteditable=true]'))return;
     if(e.target===canvas||full)key(e);
   },true);
-  return {push,tick,fly,active:engaged,point,stop,key,approaching:()=>zooming,dragging:()=>dragging,
+  return {push,tick,fly,active:engaged,animating,point,stop,key,approaching:()=>zooming,dragging:()=>dragging,
           full:()=>full,panels:()=>panels,setFull};
 })();

@@ -67,6 +67,7 @@ globalThis.RequestMotion=(()=>{
     }
   }
   function draw(ctx,S){
+    if (flights.size) S.moving = true;
     if(!flights.size||!S.story.board)return;
     ctx.save();
     for(const f of flights.values()){
