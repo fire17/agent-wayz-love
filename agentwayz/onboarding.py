@@ -23,6 +23,10 @@ COMMANDS = {"start", "check", "stop", "watch", "snapshot", "plan", "draft", "dia
 CHANGES = {"drive", "step", "wait", "arrive", "block", "back", "op", "reroute", "update"}
 MAX_WAIT = 12
 FRESH = 25
+# Public error categories only. Browser stderr can contain private paths and URLs.
+PREVIEW_STAGES = {30:"snapshot library", 31:"local URL", 32:"browser discovery",
+                  33:"browser startup", 34:"new tab", 35:"map loading", 36:"live frame",
+                  37:"PNG capture", 38:"saving the image"}
 
 
 def launcher():
@@ -98,11 +102,13 @@ def register(args):
         return mid, True
 
 
-def mark(mid, kind, revision=None, *, root=None):
+def mark(mid, kind, revision=None, *, root=None, phase=None):
     """Only the most recent timestamp per checkpoint, never a transcript or session ID."""
     with serial("timing-"+mid,root=root) as path:
         values = read(path)
         values[kind] = dict(at=int(time.time()*1000), revision=revision)
+        if phase:
+            values[kind]["phase"] = phase
         atomic(path, values)
 
 
@@ -279,21 +285,31 @@ def show(mid, running, new):
 
 def capture(mid, current):
     """Make a private read-only render. This is never a visible-tab receipt."""
-    with tempfile.TemporaryDirectory(dir=home(mid)) as tmp:
-        destination = Path(tmp) / "preview.png"
-        try:
-            child = detached(["node", str(ROOT / "snapshot.cjs"), current["url"], str(destination)])
-            until = time.monotonic() + 18
-            while not destination.exists() and child.poll() is None and time.monotonic() < until:
-                time.sleep(.05)
-        except OSError:
-            return None, "Snapshot unavailable. Inspect the live URL directly."
-        if not destination.exists():
-            return None, "No snapshot. Inspect the URL in a browser. Automatic images need playwright-core and Chrome or Edge."
-        final = home(mid) / "preview.png"
-        destination.chmod(0o600)
-        follow.durable(destination, final)
-        return str(final), None
+    until = time.monotonic() + 28
+    for attempt in range(2):
+        with tempfile.TemporaryDirectory(dir=home(mid)) as tmp:
+            destination = Path(tmp) / "preview.png"
+            try:
+                child = detached(["node", str(ROOT / "snapshot.cjs"), current["url"], str(destination)])
+                while not destination.exists() and child.poll() is None and time.monotonic() < until:
+                    time.sleep(.05)
+                if destination.exists():
+                    final = home(mid) / "preview.png"
+                    destination.chmod(0o600)
+                    follow.durable(destination, final)
+                    return str(final), None
+            except OSError:
+                phase = "local preview process or storage"
+                break
+            code = child.poll()
+            phase = "time limit" if code is None else PREVIEW_STAGES.get(code, "preview process")
+            if code not in (33, 34, 35, 36, 37) or until - time.monotonic() < 4:
+                break
+            if not attempt:
+                mark(mid, "snapshot_retry", phase=phase)
+    mark(mid, "snapshot_failed", phase=phase)
+    return None, (f"No snapshot ({phase}). Inspect the URL in a browser. "
+                  "Automatic images need playwright-core and Chrome or Edge.")
 
 
 def status(mid, current=None):

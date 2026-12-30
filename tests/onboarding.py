@@ -103,6 +103,33 @@ class FirstUse(unittest.TestCase):
         self.assertFalse(json.loads(self.call("check",b["map"],"--json"))["guide"]["active"])
         self.call("plan",b["map"],"r4","--area","Test","--title","Test","--done","Done",ok=False)
 
+    def test_transient_preview_retry_is_bounded(self):
+        with patch.object(sys,"path",[str(ROOT),*sys.path]):
+            from agentwayz import onboarding
+        with patch.object(onboarding, "home",return_value=self.home), \
+                patch.object(onboarding,"detached") as launch, patch.object(onboarding,"mark") as mark:
+            launch.return_value.poll.return_value = 36
+            result, warning = onboarding.capture("test",{"url":"test URL"})
+            self.assertIsNone(result)
+            self.assertIn("live frame",warning)
+            self.assertEqual(launch.call_count,2)
+            self.assertEqual([c.args[1] for c in mark.call_args_list],["snapshot_retry","snapshot_failed"])
+
+    def test_failed_preview_is_specific_and_content_free(self):
+        a = self.start("--request","Private request")
+        mid = a["map"]
+        self.env["PLAYWRIGHT_CORE"] = str(self.home/"private-library-missing")
+        result = json.loads(self.call("snapshot",mid,"--json",ok=False))
+        self.assertIn("snapshot library",result["warning"])
+        self.assertFalse(result["snapshot"] or result["visible"])
+        self.assertTrue(result["server"])
+        d = self.call("diagnose",mid)
+        self.assertNotIn("private-library",d)
+        self.assertNotIn("Private request",d)
+        stages = json.loads(d)["checkpoints_ms"]
+        self.assertNotIn("snapshot_retry",stages)
+        self.assertEqual(stages["snapshot_failed"]["phase"],"snapshot library")
+
     def test_multiple_outcomes_keep_the_original_words(self):
         a = self.start("--stdin", text="Show the train arrival time.\nLet me pin a station.")
         mid = a["map"]

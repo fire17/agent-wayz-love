@@ -37,7 +37,12 @@ try {
     $live = .\Wayz.cmd check $first.map --json | ConvertFrom-Json
     if ($live.map -ne $first.map -or $live.url -ne $first.url) { throw 'Wrong live map' }
     if (!$live.registered -or !$live.server -or $live.visible) { throw 'Wrong first-run state' }
-    $snapshot = .\Wayz.cmd snapshot $first.map --json | ConvertFrom-Json
+    try {
+        $snapshot = .\Wayz.cmd snapshot $first.map --json | ConvertFrom-Json
+    } catch {
+        .\Wayz.cmd diagnose $first.map
+        throw
+    }
     if (!$snapshot.snapshot -or !(Test-Path -LiteralPath $snapshot.snapshot -PathType Leaf)) {
         throw "Missing agent preview. $($snapshot.warning)"
     }
