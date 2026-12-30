@@ -1,0 +1,86 @@
+name: Windows native integration
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    env:
+      BLOOD_JOBS: '3'
+      BLOOD_THREADS: '3'
+      BLOOD_CPU: x86-64
+      BLOOD_WIN_DIRECT_LLD: '1'
+      BLOOD_STD_STORE: '0'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: app
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: fire17/Love
+          ref: 9c04ae620c2a44c3a39ce76f8a5c1d1110c2d225
+          path: language
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: fire17/love_snake
+          ref: a01155184e386d5d01aefe7b0d1097d3bda904bd
+          path: snake
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Verify the Windows bootstrap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $env:GITHUB_REPOSITORY = 'anomalyco/blood'
+          ./language/.github/release/seed-windows.ps1 -Mode install
+      - name: Bootstrap a development compiler from the pinned Love checkout
+        working-directory: language
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $kit = Join-Path $env:RUNNER_TEMP 'kit'
+          New-Item -Type Directory "$kit/bin" | Out-Null
+          & $env:B0_BLOOD build --dev blood.drive.main -o "$kit/bin/lovec.exe"
+          & "$kit/bin/lovec.exe" build --std-store "$kit/std-store"
+          "LOVE_KIT=$kit" >> $env:GITHUB_ENV
+          "BLOOD_STD_STORE=$kit/std-store" >> $env:GITHUB_ENV
+          "$kit/bin" >> $env:GITHUB_PATH
+      - name: Run a Mac-authored XO project and Snake logic
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location language/love
+          $value = lovec run studio.main
+          $value
+          if ($value -notcontains 'Before 14, after 22, pending 0') { throw 'XO smoke failed' }
+          Pop-Location
+          Set-Location snake
+          lovec test game --timeout 480
+      - name: Build the native server and test real Windows permissions
+        working-directory: app
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --ignore-scripts --no-audit
+          node unity/build-native.cjs
+          node unity/test-unity.cjs
+          $env:CHROME = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe"
+          node unity/test-incoming.cjs
+          "App $env:GITHUB_SHA", "Love $(git -C ../language rev-parse HEAD)", "Snake $(git -C ../snake rev-parse HEAD)", "Development compiler, release application", (clang --version) | Set-Content unity/BUILD.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unity-windows-x86_64
+          path: |
+            app/unity/unity-host.exe
+            app/unity/launch.cjs
+            app/unity/profile-site/
+            app/unity/BUILD.txt
+            app/unity/LICENSE
+            app/unity/THIRD-PARTY-NOTICES.md
+            app/unity/UNICODE-LICENSE.txt
+          if-no-files-found: error
