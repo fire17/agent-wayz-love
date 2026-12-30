@@ -4,15 +4,17 @@ Watch a request become a route, inspect a dependency in Love, and see which user
 
 [![Portable Wayz](https://github.com/fire17/agent-wayz-love/actions/workflows/portable.yml/badge.svg)](https://github.com/fire17/agent-wayz-love/actions/workflows/portable.yml)
 
+[Download the Windows x64 agent ZIP](https://github.com/fire17/agent-wayz-love/releases/latest/download/Wayz-Agents-Windows-x64.zip) · [Run, edit and update without losing work](docs/WINDOWS.md) · [Desktop apps and checksums](https://github.com/fire17/agent-wayz-love/releases/latest)
+
 ## Browser-free Love tools
 
-The [native viewer and renderer](native/README.md) read a real journal without a browser or running server. The viewer supports pan, zoom, selecting stops and following changes. It shows a focused, read-only subset of the web interface. The renderer produces private PNGs. Download a Windows bundle from a **native-enabled manual run** or build the tools into native/bin. Normal source and web-only ZIPs do not include these executables.
+The [native viewer and renderer](native/README.md) read a real journal without a browser or running server. The viewer supports pan, zoom, selecting stops and following changes. It shows a focused, read-only subset of the web interface. The renderer produces private PNGs. Use the Windows agent release or build the tools into native/bin. Normal source and web-only ZIPs do not include these executables.
 
 ## Start a real session
 
 Ask your agent to use **/loveways** and give it the task. Open this directory as the agent's project so it sees [AGENTS.md](AGENTS.md). If the client cannot discover skills, point it to that file. No stored agent memory is required.
 
-**Windows x64 portable** — extract the whole [tested Windows bundle](https://github.com/fire17/agent-wayz-love/actions/workflows/windows-bundle.yml) to a local folder. It includes Node, Python and the snapshot library. In PowerShell, replace the example with the actual task.
+**Windows x64 portable** — extract the whole [tested Windows bundle](https://github.com/fire17/agent-wayz-love/releases/latest/download/Wayz-Agents-Windows-x64.zip) to a local folder. It includes Node, Python and the snapshot library. In PowerShell, replace the example with the actual task.
 
 ```powershell
 .\Wayz.cmd start --request "Make the route readable offline."

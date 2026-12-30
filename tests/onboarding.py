@@ -103,6 +103,34 @@ class FirstUse(unittest.TestCase):
         self.assertFalse(json.loads(self.call("check",b["map"],"--json"))["guide"]["active"])
         self.call("plan",b["map"],"r4","--area","Test","--title","Test","--done","Done",ok=False)
 
+    def test_windows_listener_lock_does_not_start_another_server(self):
+        with patch.object(sys,"path",[str(ROOT),*sys.path]):
+            from agentwayz import onboarding
+        mid = "own-0123456789abcdefabcd"
+        record = {"instance":"same", "url":"http://127.0.0.1:8123/#streets/live/"+mid}
+        with patch.object(onboarding.sys,"platform","win32"), \
+                patch.object(onboarding,"home",return_value=self.home), \
+                patch.object(onboarding,"serial",return_value=onboarding.contextlib.nullcontext()), \
+                patch.object(onboarding.time,"sleep") as sleep, \
+                patch.object(onboarding,"detached") as launch, \
+                patch.object(onboarding.http.client,"HTTPConnection") as connection, \
+                patch.object(Path,"read_text") as read:
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = json.dumps(dict(instance="same",map=mid,view={}))
+            read.side_effect = [PermissionError(), PermissionError(), json.dumps(record)]
+            status, started = onboarding.connect(mid)
+            self.assertFalse(started)
+            self.assertEqual(status["instance"],"same")
+            self.assertEqual(sleep.call_count,2)
+            read.side_effect = PermissionError("private filename")
+            with self.assertRaisesRegex(onboarding.board.Refused,"locked or inaccessible"):
+                onboarding.connect(mid)
+            self.assertLess(sum(c.args[0] for c in sleep.call_args_list),.5)
+            launch.assert_not_called()
+            read.side_effect = FileNotFoundError()
+            self.assertIsNone(onboarding.probe(mid))
+
     def test_transient_preview_retry_is_bounded(self):
         with patch.object(sys,"path",[str(ROOT),*sys.path]):
             from agentwayz import onboarding

@@ -29,6 +29,11 @@ One command in PowerShell, from this folder
 
     .\\Wayz.cmd start --request "Put the actual request here"
 
+Updating? Keep this folder separate from your previous copy. In the old
+folder run .\\Wayz.cmd stop MAP and in this one run .\\Wayz.cmd start MAP
+with the original map ID on the same account. See docs/WINDOWS.md to edit
+and update the project with Git and keep your work on a separate branch.
+
 Use a single start for each new session. Follow the returned instructions to
 check the map, keep it current and close it when you are finished. If startup
 only returns a link, open it locally and check the map. A server on its own

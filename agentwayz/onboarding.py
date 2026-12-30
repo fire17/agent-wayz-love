@@ -47,10 +47,20 @@ def atomic(path, value):
 
 
 def read(path):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
+    # On Windows a reader can race with replacement of the listener record.
+    # Retry the read only. A denied read must never mean "no server" or
+    # "no registration", which could start a duplicate worker.
+    for delay in (0, .01, .02, .04, .08, .16):
+        if delay:
+            time.sleep(delay)
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except PermissionError:
+            if sys.platform != "win32":
+                raise
+    raise board.Refused("Map connection file is locked or inaccessible. Check access to the private map folder and retry.")
 
 
 @contextlib.contextmanager
