@@ -53,6 +53,30 @@ try {
     $again = .\Wayz.cmd start $first.map --no-open --json | ConvertFrom-Json
     if ($again.url -ne $first.url) { throw 'Reconnecting started another map server' }
     Write-Host 'First command, registration, server persistence and reconnection passed'
+
+    # Use a separate, disposable Chrome profile and the normal browser handoff.
+    # Chrome runs with its own user agent, a real window and no debugging port.
+    $profileDir = Join-Path $env:RUNNER_TEMP ("wayz-live-" + [guid]::NewGuid())
+    $env:BROWSER = '"{0}" --user-data-dir="{1}" --no-first-run --no-default-browser-check --new-window %s' -f $env:CHROME.Replace('\','/'), $profileDir.Replace('\','/')
+    try {
+        $open = .\Wayz.cmd start $first.map --json | ConvertFrom-Json
+        if ($open.browser_request -ne 'requested' -or !$open.snapshot) { throw 'Startup failed to request Chrome and produce a preview' }
+        $view = .\Wayz.cmd check $first.map --require-view --json | ConvertFrom-Json
+        if ($view.view -ne 'current' -or $view.view_revision -ne $view.guide.revision) { throw 'No visible running map' }
+        $stopId = $view.guide.stops[0].id
+        .\Wayz.cmd plan $first.map $stopId --area 'Journey' --title 'Connect' --done 'The map is current' | Out-Null
+        $next = .\Wayz.cmd check $first.map --require-view --json | ConvertFrom-Json
+        if ($next.view_revision -le $view.view_revision -or $next.view_revision -ne $next.guide.revision) { throw 'Live map did not follow the plan' }
+        Write-Host "Visible Chrome followed the guide from revision $($view.view_revision) to $($next.view_revision)"
+    } finally {
+        Remove-Item Env:BROWSER -ErrorAction SilentlyContinue
+        $marker = Split-Path $profileDir -Leaf
+        Get-CimInstance Win32_Process -Filter "Name = 'chrome.exe'" |
+            Where-Object { $_.CommandLine -like "*$marker*" } |
+            ForEach-Object { (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue) } |
+            Where-Object { $_.MainWindowHandle } |
+            ForEach-Object { [void]$_.CloseMainWindow() }
+    }
 } finally {
     .\Wayz.cmd stop $first.map --json | Out-Null
 }

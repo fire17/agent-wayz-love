@@ -18,5 +18,19 @@ Read [Love Ways](../love-ways/SKILL.md) for ongoing checks. In the commands belo
 {"op":"change","id":"r1","in":"ship","title":"Launch offline","said":[1],"done":"Fresh extraction starts with no network access"}
 ```
 
+### One message with several outcomes
+
+Read `WAYZ phrases MAP` before planning. Phrase coverage only tells you which words have links. Keep related details together. If an open draft covers independent outcomes, keep its ID for the first, then add a place per remaining outcome in the same `WAYZ op MAP -` batch. Preserve every source number and existing dependency. Leave approvals and held or assigned work intact. For example, if the draft r4 covers two independent requests numbered 1 and 2, use
+
+```jsonl
+{"op":"area","id":"train","title":"Train information"}
+{"op":"change","id":"r4","in":"train","title":"Show arrival time","said":[1],"done":"Matches the published timetable"}
+{"op":"place","id":"pin","in":"train","title":"Pin a station","said":[2],"done":"Pin survives relaunch"}
+```
+
+Use actual IDs, goals and tests. Run `WAYZ check MAP` and confirm the resulting stops against the source before importing the Rainbow review. In Windows PowerShell, set `$OutputEncoding = [System.Text.UTF8Encoding]::new($false)` before piping Unicode text to a native command.
+
+### While working
+
 - Use `WAYZ drive MAP STOP`, `WAYZ step MAP STOP "observed progress"`, `WAYZ wait MAP STOP "concrete blocker"` or `WAYZ arrive MAP STOP "result and evidence"`. Use distinct IDs when coordinating permitted workers. File changes independently of completion.
 - Run `WAYZ guide MAP` after milestones. Inspect `WAYZ layers MAP` and acknowledge only the instructions actually read. Verify counts, user sources, and the live page after updates. The demo is synthetic and never counts as real progress.

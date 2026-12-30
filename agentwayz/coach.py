@@ -119,7 +119,10 @@ def next_action(data):
         key = target["id"]
         if target["state"] != "open" or not re.fullmatch(r"[a-zA-Z0-9_-]+",key):
             return "Check the source and file the detached stop using op. Preserve its history.",f"inbox {mid}"
-        return (f"Read the request behind {key}. Replace the examples with its outcome, area and acceptance test.",
+        review = (f"Read {len(target['refs'])} phrases behind {key} with phrases {mid}. "
+                  "Split independent outcomes with op first (skills/agent-wayz/SKILL.md). "
+                  if len(target["refs"]) > 1 else f"Read the request behind {key}. ")
+        return (review + "Replace the examples with the outcome, area and acceptance test.",
                 f'plan {mid} {key} --area "Area" --title "Outcome" --done "Observable test"')
     if action in ("unreviewed","review") or not guide["reviewed"]:
         return ("Read phrases and layers. Edit this draft, then check and import it. Unverified scores stay null.",

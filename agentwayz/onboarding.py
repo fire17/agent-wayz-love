@@ -258,8 +258,18 @@ def show(mid, running, new):
         if requested:
             # If the chosen opener fails, never fall through to a different browser or profile.
             name = requested.split(os.pathsep)[0]
-            browser = webbrowser.GenericBrowser(name) if os.path.isabs(name) else webbrowser.get(name)
-            opened = browser.open(running["url"])
+            browser = webbrowser.GenericBrowser(name) if os.path.isabs(name) and "%s" not in name else webbrowser.get(name)
+            # A fresh browser process can outlive this command. Do not let it
+            # hold the agent's output pipe open or wait for the window to close.
+            if type(browser) in (webbrowser.GenericBrowser, webbrowser.BackgroundBrowser):
+                command = [browser.name, *(part.replace("%s", running["url"]) for part in browser.args)]
+                process = detached(command)
+                try:
+                    opened = process.wait(timeout=.2) == 0
+                except subprocess.TimeoutExpired:
+                    opened = True
+            else:
+                opened = browser.open(running["url"])
         else:
             opened = webbrowser.open(running["url"])
     except (webbrowser.Error, OSError):
@@ -329,10 +339,11 @@ def emit(data, machine=False, welcome=False):
     if data["server"] and not data["visible"] and welcome:
         print("Open or inspect the URL now. Run " + launcher() + " check " + mid + " --require-view to verify the visible tab.")
     pending = len(set(g["incoming"] + g["ungrouped"] + g["planning"]))
-    print(f"Road Guide · {len(g['stops'])} stops · {pending} to plan or file · {len(g['layers'])} clarifications")
+    count = len(g["stops"])
+    print(f"Road Guide · {count} {'stop' if count == 1 else 'stops'} · {pending} to plan or file · {len(g['layers'])} clarifications")
     if g["road"]:
         print(g["road"][:420])
-    print(f"Rainbow Guide · {g['rainbow']} · {g['phrases']} source phrases · {g['uncovered']} uncovered")
+    print(f"Rainbow Guide · {g['rainbow']} · {g['phrases']} source {'phrase' if g['phrases'] == 1 else 'phrases'} · {g['uncovered']} unlinked")
     if g["rainbow"] in ("review","unreviewed") and not welcome:
         print("Keep the original user words. Unknown evidence stays unscored.")
     print("Next · " + data["next"])

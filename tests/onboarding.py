@@ -103,13 +103,36 @@ class FirstUse(unittest.TestCase):
         self.assertFalse(json.loads(self.call("check",b["map"],"--json"))["guide"]["active"])
         self.call("plan",b["map"],"r4","--area","Test","--title","Test","--done","Done",ok=False)
 
+    def test_multiple_outcomes_keep_the_original_words(self):
+        a = self.start("--stdin", text="Show the train arrival time.\nLet me pin a station.")
+        mid = a["map"]
+        key = a["guide"]["stops"][0]["id"]
+        self.assertIn("Split independent outcomes",a["next"])
+        ops = [dict(op="area",id="train",title="Train information"),
+               {"op":"change","id":key,"in":"train","title":"Show arrival time","said":[1],"done":"Matches timetable"},
+               {"op":"place","id":"pin","in":"train","title":"Pin a station","said":[2],"done":"Survives relaunch"}]
+        self.call("op",mid,"-",text="".join(json.dumps(o)+"\n" for o in ops))
+        g = json.loads(self.call("check",mid,"--json"))["guide"]
+        self.assertEqual([p["refs"] for p in g["stops"]],[[1],[2]])
+        self.assertEqual(g["uncovered"],0)
+        draft = json.loads(self.call("draft",mid,"--json"))
+        self.assertIn("nothing written",self.call("rainbow",mid,"check",draft["file"]))
+        goal = json.loads(Path(draft["file"]).read_text(encoding="utf8"))["batches"][0]["items"]
+        self.assertEqual([i["refs"] for i in goal],[["P1"],["P2"]])
+        self.assertTrue(all(i["scores"]==[None]*3 for i in goal))
+
     def test_browser_fallback_and_expired_view(self):
         with patch.object(sys,"path",[str(ROOT),*sys.path]):
             from agentwayz import onboarding
         with patch.dict(os.environ,{"BROWSER":sys.executable}), \
-                patch("webbrowser.GenericBrowser.open",return_value=False), \
+                patch.object(onboarding, "detached") as start, \
                 patch("webbrowser.open",side_effect=AssertionError("opened another profile")):
-            self.assertEqual(onboarding.show("unused",{"url":"http://127.0.0.1:1/"},True),"unavailable")
+            running = {"url":"http://127.0.0.1:1/"}
+            start.return_value.wait.return_value = 2
+            self.assertEqual(onboarding.show("unused",running,True),"unavailable")
+            start.assert_called_once_with([sys.executable,running["url"]])
+            start.return_value.wait.side_effect = subprocess.TimeoutExpired("browser",.2)
+            self.assertEqual(onboarding.show("unused",running,True),"requested")
         self.assertFalse(onboarding.fresh({"view":{"visible":True,"at":0}}))
 
 
