@@ -56,6 +56,8 @@ Use `node unity/launch.cjs --fast` for the native app alone. The source archive 
 
 Run `npm ci --ignore-scripts` once for the browser development dependency. Use `npm test`, `python3 tests/portable.py` (Windows `py -3 -X utf8 tests/portable.py`) and `npm run test:browser` with CHROME set to an absolute Chrome executable. CI runs these on Windows x64 and Apple silicon. The manual workflow can also test a native SDK by its successful Love build number.
 
+From a Git clone, preview both source updates with `node update.cjs --love ../Love` and repeat with `--apply` to fast-forward. Omit `--love ../Love` for a Wayz-only update. The check fetches remote refs and refuses changes on dirty, divergent or unexpected branches. The two merges run sequentially. If interrupted, rerun the preview. Restart the local server and rebuild native binaries after updating. No background updater runs.
+
 Use `git status --short` and save local edits on a topic branch before updating main with `git pull --ff-only`. For ZIP installs extract each version into a new directory. Keep the old directory for rollback. Reopen the same map ID after updating. Never replace a working directory with local changes. The native example on Mac uses unity/.workspace, so keep that folder when moving a ZIP installation. On Windows the native example uses local application data.
 
 ## Credits

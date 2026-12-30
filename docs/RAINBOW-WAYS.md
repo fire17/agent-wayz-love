@@ -1,6 +1,6 @@
 # Rainbow Ways
 
-Open a followed drive and select **Vision**, or append `?vision=1` to its loopback URL. The rainbow icon opens the same view on a phone. Select a goal to see evidence, source phrases and work. Select a linked stop to return to the drive. Open Vision again with that stop selected to follow the link back. **Overview** groups requests by outcome. **Sources** lists changes and exclusions. **Try demo** uses a separate in-memory story. At step six the agent has reached all four stops but three outcomes still need proof. After step nine type a new request to reopen the review.
+In the live map, use Rainbow to move up to the strategic roads and Route to return to the tactical stops. The two views share one camera and journal. The guide links goals to unfinished work.
 
 ## Data flow
 
@@ -10,7 +10,7 @@ A is the main user outcome, B is supporting work, C is independent context, and 
 
 ## Review from the owning conversation
 
-Use an installed Wayz CLI with Node on PATH. Replace MAP with the followed drive's ID. Read input and revisions locally. Use private output locations.
+Use the launcher from this checkout (bin/wayz or bin/wayz.cmd) with Node on PATH. Replace MAP with the followed drive's ID. Read input and revisions locally. Use private output locations.
 
 ```sh
 wayz sync MAP
@@ -24,7 +24,7 @@ wayz guide MAP
 wayz rainbow MAP --shared
 ```
 
-Export requires an earlier review. For a first review follow the Session Rainbow format, use P numbers as source references and assign an owner per batch. Carry IDs, request text and citations forward. Retire a request only with a later user reference and an explicit reason. New scores need new evidence. If an input arrives while a review is being prepared, inspect the new source and regenerate the review. The worker verifies the journal again inside its lock. `--shared` contains only aggregate A readiness. All other outputs including local screenshots may contain private conversation data.
+Export requires an earlier review. For a first review adapt [the sample](review.example.json) to your own goals and phrase numbers, follow the Session Rainbow format, use P numbers as source references and assign an owner per batch. Carry IDs, request text and citations forward. Retire a request only with a later user reference and an explicit reason. New scores need new evidence. If an input arrives while a review is being prepared, inspect the new source and regenerate the review. The worker verifies the journal again inside its lock. `--shared` contains only aggregate A readiness. All other outputs including local screenshots may contain private conversation data.
 
 ## Embedding one view on a private chat page
 
@@ -55,9 +55,4 @@ Use a stable unique conversation ID. Only pass consented human messages as user 
 
 ## Verification
 
-```sh
-node --test tests/rainbow-core.test.cjs
-node tests/rainbow-browser.cjs
-```
-
-The browser test needs Playwright Core and a local Chromium. PLAYWRIGHT_CORE and CHROME can supply paths. It intercepts every browser request and sends only synthetic data through the live event handler. The Python repository suite covers the CLI, access checks, guide, replay and existing map controls. The portable kit contains the component and its Node tests. It does not include the full Wayz server, a user's journal or connected chat providers.
+Run `npm test`, the portable Python tests and `npm run test:browser` as described in the [README](../README.md). These tests use synthetic requests in temporary folders.

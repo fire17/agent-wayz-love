@@ -42,6 +42,17 @@ class Drive(unittest.TestCase):
         self.run_cli("inbox",mid,"--check",ok=False)
         self.run_cli("open","../escape",ok=False)
 
+    def test_review(self):
+        mid = self.run_cli("init",text="Make the first screen available offline.")
+        review = str(ROOT / "docs" / "review.example.json")
+        self.assertIn("nothing written",self.run_cli("rainbow",mid,"check",review))
+        self.assertIn("Review 1 appended",self.run_cli("rainbow",mid,"import",review))
+        self.assertIn("unchanged",self.run_cli("rainbow",mid,"import",review))
+        self.run_cli("rainbow",mid,"gate",ok=False)
+        self.run_cli("inbox",mid,"preview")
+        self.run_cli("update",mid,"-",text="Please support another screen")
+        self.assertIn("P2",self.run_cli("rainbow",mid))
+
     def test_concurrent_updates(self):
         def post(i):
             self.run_cli("update",self.mid,"-","--request-id","try-"+str(i),text=f"נסיעה {i} 🚲")

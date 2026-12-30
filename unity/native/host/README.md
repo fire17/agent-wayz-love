@@ -24,7 +24,7 @@ node test-unity.cjs
 node launch.cjs --fast
 ```
 
-The builder resolves `bin/lovec` or `bin/lovec.exe` in the SDK and uses a disposable package database. It runs the native tests and lint before compiling. To use a different executable, pass `--compiler PATH`. With the original macOS development kit, for example, use `node build-native.cjs --compiler ./love`. For a quicker development build add `--dev`. Use `--out PATH` and set `WAYZ_HOST` to the resulting absolute path to test a separate build. The launcher looks for `unity-host` or `unity-host.exe` at the package root.
+The builder resolves `bin/lovec` or `bin/lovec.exe` in the SDK and uses a disposable package database. It runs the native tests and lint before compiling. To use a different executable, pass `--compiler PATH`. With the original macOS development kit, for example, use `node build-native.cjs --compiler "/path/to/Love Lens/love"`. For a quicker development build add `--dev`. Use `--out PATH` and set `WAYZ_HOST` to the resulting absolute path to test a separate build. The launcher looks for `unity-host` or `unity-host.exe` at the package root.
 
 Launch through Node. On Windows the launcher creates a per-user folder under `%LOCALAPPDATA%\Agent Wayz Unity`. It needs Windows PowerShell and a local drive with Windows ACL support. It verifies ownership and rejects shared or redirected entries before calling the native program. On macOS the launcher uses the package's private `.workspace`. Keep these folders out of Git. Run `node launch.cjs --fast --no-open` to print the loopback URL without opening a browser.
 
@@ -37,11 +37,11 @@ With the original Love Lens kit beside the development checkout, use a dedicated
 ```sh
 cd native
 export BLOOD_DB="$(mktemp -d)/db"
-../love load --stage-only .
-../love test host
-../love lint host
-../love build host --release -o ../unity-host
-../love build host --release --pgo=generate -o ../unity-profile
+lovec load --stage-only .
+lovec test host
+lovec lint host
+lovec build host --release -o ../unity-host
+lovec build host --release --pgo=generate -o ../unity-profile
 ```
 
 LLVM profiling requires the matching macOS arm64 toolchain and Lens assets. The ordinary native host works independently of the profiling build.

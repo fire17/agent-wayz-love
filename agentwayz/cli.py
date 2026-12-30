@@ -1,4 +1,10 @@
-"""wayz: Agent Wayz from the command line, for people and for agents.
+"""Agent Wayz Love. Run the following from the application checkout.
+  wayz demo [--incoming] [--no-open]    a temporary ride with sample requests
+  wayz init                              start a manual map from stdin, print its ID
+  wayz open MAP [--no-open]              open one live map on loopback
+
+Use bin/wayz on Mac or bin/wayz.cmd on Windows. Desktop capture and Bridge
+commands below require a supported Mac. See README.md for Windows support.
 
   wayz                              every map, and where it stands
   wayz MAP                          one map: its places, who has them, what is ready to be driven

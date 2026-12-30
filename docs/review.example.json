@@ -1,0 +1,18 @@
+{
+  "session":"offline", "scope":"full", "lang":"en", "version":"initial",
+  "title":"First screen", "intro":"A local example", "coverage":"First request",
+  "start":"Home", "verdict":"Needs a device trial",
+  "plots":{"A":"Offline access","B":"Supporting work"}, "turns":["P1"],
+  "guide":{"Start":"Open the app in airplane mode"},
+  "trials":{"First use":"Start with an empty cache"},
+  "batches":[{
+    "id":"launch","name":"Launch","goal":"Offline start","owner":"navigator",
+    "note":"One synthetic request",
+    "items":[{
+      "id":"offline","ask":"Make the first screen available offline.",
+      "refs":["P1"],"plot":"A","via":"Home","priority":"P0",
+      "scores":[null,null,null],"basis":["Untested","Untested","Untested"],
+      "next":"Run the offline trial"
+    }]
+  }]
+}

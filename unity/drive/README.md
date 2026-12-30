@@ -17,7 +17,7 @@ New in this package, `draw4_alert.blood` computes the active drivers’ anchor, 
 
 ## Rebuild from the package root
 
-Use the matching Love SDK with LOVE_MAP enabled and a dedicated BLOOD_DB.
+Use the matching Love SDK with compiler map output enabled (leave LOVE_NO_MAP unset) and a dedicated BLOOD_DB.
 
 ```sh
 lovec load --stage-only .
