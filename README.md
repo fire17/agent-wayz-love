@@ -4,6 +4,10 @@ Watch a request become a route, inspect a dependency in Love, and see which user
 
 [![Portable Wayz](https://github.com/fire17/agent-wayz-love/actions/workflows/portable.yml/badge.svg)](https://github.com/fire17/agent-wayz-love/actions/workflows/portable.yml)
 
+## Browser-free Love tools
+
+The [native viewer and renderer](native/README.md) read a real journal without a browser or running server. The viewer supports pan, zoom, selecting stops and following changes. It shows a focused, read-only subset of the web interface. The renderer produces private PNGs. Download a Windows bundle from a **native-enabled manual run** or build the tools into native/bin. Normal source and web-only ZIPs do not include these executables.
+
 ## Start a real session
 
 Ask your agent to use **/loveways** and give it the task. Open this directory as the agent's project so it sees [AGENTS.md](AGENTS.md). If the client cannot discover skills, point it to that file. No stored agent memory is required.
@@ -14,13 +18,13 @@ Ask your agent to use **/loveways** and give it the task. Open this directory as
 .\Wayz.cmd start --request "Make the route readable offline."
 ```
 
-**Source checkout** — install Python 3.12+ and Node.js 22+. For automatic private map previews install the pinned Playwright dependency with `npm ci --ignore-scripts`. Use an existing Chrome or Edge installation. Then run
+**Source checkout** — install Python 3.12+ and Node.js 22+. For the optional web preview install Playwright with `npm ci --ignore-scripts` and use an existing Chrome or Edge installation. Your visible browser follows the system default or BROWSER. Then run
 
 ```sh
 node wayz.cjs start --request "Make the route readable offline."
 ```
 
-The command registers a local worker, opens a persistent map, checks the server, requests a visible view and returns the next action. The snapshot is a separate read-only render. Open the URL yourself if the shell cannot open a browser. The top half tracks goals and evidence after the first review. The route below tracks actual work.
+The command registers a local worker, checks the persistent server, requests a visible view and returns the next action. With native tools installed, add `--native` for a desktop window or `--headless` for an image without a window. The snapshot is a separate read-only render. Open the URL yourself if the shell cannot open a browser. The top half tracks goals and evidence after the first review. The route below tracks actual work.
 
 **Keep the printed map ID.** In the commands below replace MAP with that ID. Use `.\Wayz.cmd` on Windows or `node wayz.cjs` in a checkout.
 
