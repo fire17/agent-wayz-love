@@ -7,6 +7,7 @@ test "Only an absolute executable may supply its bundled example" {
     if std.os.windows() {
         assert sample_path("C:\\Wayz\\wayz-window.exe") == "C:\\Wayz\\example.jsonl"
     } else {
+        assert sample_path("/tmp/Wayz.app/Contents/MacOS/wayz-window") == "/tmp/Wayz.app/Contents/Resources/example.jsonl"
         assert sample_path("/tmp/App Name/Wayz") == "/tmp/App Name/example.jsonl"
     }
 }

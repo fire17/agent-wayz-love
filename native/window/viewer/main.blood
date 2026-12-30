@@ -249,6 +249,10 @@ pub fn sample_path(executable: str) -> str {
     let flavor = std.path.host_flavor()
     let parent = std.path.parent_in(flavor, executable) ?? ""
     if parent == "" { return "" }
+    if parent.ends_with(".app/Contents/MacOS") {
+        let contents = std.path.parent_in(flavor, parent) ?? return ""
+        return std.path.join_in(flavor, contents, "Resources/example.jsonl")
+    }
     std.path.join_in(flavor, parent, "example.jsonl")
 }
 

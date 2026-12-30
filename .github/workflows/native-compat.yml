@@ -1,0 +1,106 @@
+name: Native map compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        type: string
+        description: Verified Windows bundle artifact ID from this repository
+        required: true
+      bundle_sha256:
+        type: string
+        description: Digest of the verified bundle
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  window:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - name: Render the shipped Windows window on the software GPU
+        shell: pwsh
+        env:
+          ID: ${{ inputs.bundle_id }}
+          EXPECTED: ${{ inputs.bundle_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:ID -notmatch '^[0-9]+$' -or $env:EXPECTED -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Invalid artifact or digest' }
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ID/zip" > bundle.zip
+          if ((Get-FileHash bundle.zip).Hash -ne $env:EXPECTED) { throw 'Bundle digest mismatch' }
+          Remove-Item Env:GH_TOKEN
+          [IO.Compression.ZipFile]::ExtractToDirectory("$PWD/bundle.zip", "$PWD/bundle")
+          $env:BLOOD_UI_PREFER_WARP = '1'
+          $env:PATH = "$env:SystemRoot\System32"
+          $tools = Join-Path $PWD 'bundle/Agent Wayz Love/native/bin'
+          $viewer = Join-Path $tools 'wayz-window.exe'
+          $journal = Join-Path $tools 'example.jsonl'
+          & $viewer $journal --headless-render "$PWD/frame.png" --frames 2
+          if ((Get-Item frame.png).Length -lt 4096) { throw 'Empty native window' }
+          & $viewer $journal pins --headless-render "$PWD/focus.png" --frames 2
+          if ((Get-FileHash frame.png).Hash -eq (Get-FileHash focus.png).Hash) { throw 'Focus had no effect' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Windows-native-frames
+          path: '*.png'
+  codegen:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Compile Love for GNU Linux x86-64
+        shell: pwsh
+        working-directory: native
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOOD_CPU: x86-64
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = "$env:RUNNER_TEMP/sdk.zip"
+          gh api repos/fire17/Love/actions/artifacts/18254590600/zip > $zip
+          if ((Get-FileHash $zip).Hash -ne '32cafeacf792d20d1f2672c9a1cc4dfae7204542a700f1c6a5a24b4482837d8c') { throw 'SDK digest mismatch' }
+          Remove-Item Env:GH_TOKEN
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, "$env:RUNNER_TEMP/sdk")
+          $env:BLOOD_STD_STORE = "$env:RUNNER_TEMP/sdk/std-store"
+          $env:BLOOD_DB = "$env:RUNNER_TEMP/db"
+          $compiler = "$env:RUNNER_TEMP/sdk/bin/lovec.exe"
+          & $compiler load --stage-only .
+          & $compiler build snapshot --release --target x86_64-linux-gnu --emit ir -o "$env:RUNNER_TEMP/ir"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-ir
+          path: ${{ runner.temp }}/ir/*.ll
+          retention-days: 1
+  linux:
+    needs: codegen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-ir
+          path: ir
+      - name: Link and exercise the native executable with no desktop session
+        run: |
+          set -euo pipefail
+          unset DISPLAY WAYLAND_DISPLAY
+          CC=$(find /usr/bin/ -name 'clang-[0-9]*' | grep -E '/clang-[0-9]+$' | sort -V | tail -1)
+          "$CC" --version
+          "$CC" -O2 -ffp-contract=off -march=x86-64 ir/*.ll -o native/bin-render -lm -lpthread
+          mkdir -p native/bin
+          mv native/bin-render native/bin/wayz-render
+          python3 tests/native-preview.py
+          native/bin/wayz-render native/example.route example.png pins
+          tar -czf Agent-Wayz-render-linux-x64.tar.gz -C native/bin wayz-render -C ../.. native/example.route agentwayz/page/fonts/OFL.txt docs/Agent-Wayz-LICENSE.txt unity/LICENSE unity/THIRD-PARTY-NOTICES.md unity/UNICODE-LICENSE.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Agent-Wayz-render-linux-x64
+          path: |
+            Agent-Wayz-render-linux-x64.tar.gz
+            example.png
