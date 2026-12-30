@@ -1,0 +1,181 @@
+namespace drive
+
+/// Home transitions. A save decision of 2 marks a sampled record. The host
+/// can skip a duplicate write while retaining that sample time.
+@export("wayz_home_action")
+pub fn home_action(op: u32, facts: u32, elapsed: f64) -> u32 {
+    if op == 1 {
+        // ready, pinned, board, routes, geography, labels, station, Home, forced
+        if (facts & 255) != 7 { return 0 }
+        if (facts & 256) != 0 { return 1 }
+        if elapsed < 1500.0 { return 0 }
+        return 2
+    }
+    if op == 2 {
+        // same story, board, camera ready, live, explicit target, foreign panel
+        if (facts & 1) != 0 { return 0 }
+        if facts == 10 { return 2 }
+        return 1
+    }
+    if op == 3 {
+        // An embedded preview takes precedence over navigation history.
+        if (facts & 1) != 0 { return 1 }
+        if (facts & 6) != 0 { return 2 }
+        return 3
+    }
+    if op == 4 {
+        // Restore Home, visit a board, close Home, or ignore an unrelated URL.
+        if (facts & 1) != 0 { return 1 }
+        if (facts & 6) == 6 && (facts & 24) != 0 { return 2 }
+        if (facts & 8) != 0 { return 3 }
+    }
+    if op == 5 {
+        // A drive visit may add a history entry before switching boards.
+        if (facts & 1) == 0 { return 0 }
+        let action = 1u32
+        if (facts & 14) == 14 { action |= 2 }
+        if (facts & 16) == 0 { action |= 4 }
+        else if (facts & 32) != 0 { action |= 8 }
+        return action
+    }
+    0
+}
+
+/// Restores only cameras from the same drive incarnation and world. The
+/// adapter checks JS identity and numeric type before crossing the ABI.
+@export("wayz_home_camera")
+pub fn home_camera(facts: u32, mode: u32, x: f64, y: f64, k: f64, left: f64, top: f64, w: f64, h: f64) -> u32 {
+    if facts != 63 || mode < 1 || mode > 3 || k < 0.002 || k > 3.2 { return 0 }
+    if x < left - w || x > left + 2.0 * w || y < top - h || y > top + 2.0 * h { return 0 }
+    1
+}
+
+/// Own the station zoom gesture state across pointer events. Six slots hold
+/// zoom pressure, last approach, cooldown, wheel total, wheel time and pinch.
+@export("wayz_station_input")
+pub fn station_input(mut state: [f64], op: u32, flags: u32, now: f64, delta: f64) -> u32 {
+    if state.len < 6 { return 0 }
+    if op == 1 {
+        if flags != 0 || state[2] > now { return 0 }
+        return 1
+    }
+    if op == 2 {
+        if (flags & 1) == 0 { state[0] = 0.0; return 0 }
+        if (flags & 2) == 0 || now - state[1] > 450.0 { state[0] = 0.0 }
+        state[0] += delta
+        state[1] = now
+        if state[0] > 0.13 { return 3 }
+        return 1
+    }
+    if op == 3 {
+        if flags != 0 { return 0 }
+        state[0] = 0.0
+        state[3] = 0.0
+        state[4] = 0.0
+        state[5] = 0.0
+        return 1
+    }
+    if op == 4 {
+        state[0] = 0.0
+        state[2] = now + 480.0
+        return 1
+    }
+    if op == 5 {
+        // ctrl, dialog background, station bar, non-pixel wheel units
+        if (flags & 7) == 0 { return 0 }
+        if now - state[4] > 380.0 { state[3] = 0.0 }
+        state[3] += delta * (if (flags & 8) != 0 { 16.0 } else { 1.0 })
+        state[4] = now
+        if delta < 0.0 { state[3] = 0.0 }
+        if state[3] > (if (flags & 1) != 0 { 23.0 } else { 98.0 }) { return 3 }
+        return 1
+    }
+    if op == 6 {
+        state[5] = if flags == 2 { delta } else { 0.0 }
+        return 1
+    }
+    if op == 7 {
+        if state[5] == 0.0 || flags != 2 { return 0 }
+        if delta < state[5] * 0.72 { return 3 }
+        return 1
+    }
+    if op == 8 && (flags == 1 || flags == 2) { return 1 }
+    0
+}
+
+/// Distances use the host's screen transform and hypot for exact ties.
+@export("wayz_station_nearest")
+pub fn station_nearest(distances: [f64]) -> u32 {
+    let best = 55.0f64
+    let index = 0u32
+    for i in 0..distances.len {
+        if distances[i] < best {
+            best = distances[i]
+            index = i.to_u32() + 1
+        }
+    }
+    index
+}
+
+/// Ring position, camera and glide flag advance from a single time sample.
+@export("wayz_station_center")
+pub fn station_center(mut out: [f64], reduced: u32, elapsed: f64, zoom: f64, start_x: f64, start_y: f64, x: f64, y: f64, width: f64, height: f64, vx: f64, vy: f64, vw: f64, vh: f64) -> u32 {
+    if out.len < 6 { return 0 }
+    let t = if reduced != 0 { 1.0 } else { std.f64.min(1.0, std.f64.max(0.0, elapsed / 395.0)) }
+    let u = 1.0 - std.f64.pow(1.0 - t, 3.0)
+    let k = zoom + (std.f64.max(zoom, 1.25) - zoom) * u
+    let sx = start_x + (width / 2.0 - start_x) * u
+    let sy = start_y + (height / 2.0 - start_y) * u
+    out[0] = k
+    out[1] = x - (sx - (vx + vw / 2.0)) / k
+    out[2] = y - (sy - (vy + vh / 2.0)) / k
+    out[3] = sx
+    out[4] = sy
+    out[5] = 0.04 + 0.96 * u
+    if t < 1.0 { return 1 }
+    0
+}
+
+/// Browser layout supplies the sheet height after applying the first pass.
+/// The second pass computes anchoring, flipping and overlap at mobile widths.
+@export("wayz_layer_layout")
+pub fn layer_layout(mut out: [f64], op: u32, flags: u32, x: f64, y: f64, left: f64, right: f64, top: f64, bottom: f64, h: f64, viewport: f64) -> u32 {
+    if out.len < 5 { return 0 }
+    let width = std.f64.min(420.0, right - left - 12.0)
+    out[0] = width
+    out[1] = bottom - top
+    if op == 0 { return 0 }
+    let driving = (flags & 1) != 0
+    let indent = if driving { 36.0 } else { width / 2.0 }
+    let x0 = std.f64.min(right - width - 6.0, std.f64.max(left + 6.0, x - indent))
+    let offset = if viewport <= 760.0 && driving { 132.0 } else { 39.0 }
+    let above = y - top - offset
+    let down = above < h && bottom - y - 57.0 > above && viewport > 760.0
+    let base = if down { y + 55.0 } else { y - h - offset }
+    let y0 = std.f64.min(bottom - h, std.f64.max(top, base))
+    out[2] = std.f64.min(width - 25.0, std.f64.max(25.0, x - x0))
+    out[3] = x0
+    out[4] = y0
+    let action = if down { 1u32 } else { 0u32 }
+    if (down && y0 < y + 18.0) || (!down && y0 + h > y - 18.0) { action |= 2 }
+    action
+}
+
+test "station boundaries preserve ignored gestures and exit cooldown" {
+    let state = Vec.filled(6, 0.0f64)
+    assert station_input(mut state, 2, 1, 0.0, 0.13) == 1
+    assert station_input(mut state, 2, 3, 450.0, 0.01) == 3
+    assert station_input(mut state, 4, 0, 500.0, 0.0) == 1
+    assert station_input(mut state, 1, 0, 979.0, 0.0) == 0
+    assert station_input(mut state, 1, 0, 980.0, 0.0) == 1
+    assert station_input(mut state, 5, 1, 985.0, 23.0) == 1
+    assert station_input(mut state, 5, 1, 986.0, 1.0) == 3
+}
+
+test "home records cannot move the camera outside a matching map" {
+    assert home_action(1, 7, 1499.0) == 0
+    assert home_action(1, 7, 1500.0) == 2
+    assert home_action(4, 14, 0.0) == 2
+    assert home_camera(63, 1, 20.0, -10.0, 3.2, 0.0, 0.0, 10.0, 10.0) == 1
+    assert home_camera(63, 1, 20.1, -10.0, 3.2, 0.0, 0.0, 10.0, 10.0) == 0
+}

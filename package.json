@@ -1,0 +1,11 @@
+{
+  "name": "agent-wayz-love",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "test": "node --test tests/request-motion.test.cjs tests/rainbow-core.test.cjs tests/rainbow-lanes.test.cjs",
+    "test:browser": "node tests/browser.cjs"
+  },
+  "devDependencies": {"playwright-core": "1.56.1"}
+}

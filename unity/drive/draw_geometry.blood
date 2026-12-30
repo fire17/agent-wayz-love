@@ -1,0 +1,232 @@
+namespace drive
+
+// Row layout for labels: anchor x/y, marker radius, font size, measured
+// half width including margins, measured height, preferred side. The host
+// measures glyphs in its own font. The collision search runs in Love.
+// Bounds initially hold obstacles. The tail is caller-owned scratch for
+// the final label rectangles. The twelve attempts preserve Wayz tie order.
+@export("wayz_settle")
+pub fn settle_labels(mut labels: [f64], mut bounds: [f64]) -> u32 {
+    let n = labels.len / 12
+    if n * 12 != labels.len || bounds.len % 4 != 0 || bounds.len < 8 * n { return 0 }
+    let sides: [f64; 12] = [1.0,-1.0,1.0,1.0,-1.0,-1.0,1.0,-1.0,1.0,1.0,1.0,-1.0]
+    let rows: [f64; 12] = [0.0,0.0,0.0,0.0,0.0,0.0,1.0,1.0,1.0,1.0,2.0,2.0]
+    let shifts: [f64; 12] = [0.0,0.0,0.8,-0.8,0.8,-0.8,0.0,0.0,0.8,-0.8,0.0,0.0]
+    for i in 0..n {
+        let k = i * 12
+        let x = labels[k]
+        let y = labels[k + 1]
+        let radius = labels[k + 2]
+        bounds[i * 4] = x - radius
+        bounds[i * 4 + 1] = y - radius
+        bounds[i * 4 + 2] = x + radius
+        bounds[i * 4 + 3] = y + radius
+    }
+    let taken = bounds.len / 4 - n
+    for i in 0..n {
+        let k = i * 12
+        let size = labels[k + 3]
+        let w = labels[k + 4]
+        let half = labels[k + 5] / 2.0
+        let least = std.f64.INFINITY
+        for j in 0..12 {
+            let side = labels[k + 6] * sides[j]
+            let far = rows[j]
+            let x = labels[k] + shifts[j] * w
+            let y = labels[k + 1] + side * (labels[k + 2] + size * 0.45 + half + far * size * 1.25)
+            let left = x - w
+            let right = x + w
+            let top = y - half
+            let bottom = y + half
+            let area = 0.0f64
+            for b in 0..taken {
+                if b == i { continue }
+                let a = b * 4
+                if bounds[a] >= right || bounds[a + 2] <= left || bounds[a + 1] >= bottom || bounds[a + 3] <= top { continue }
+                let dx = std.f64.min(right, bounds[a + 2]) - std.f64.max(left, bounds[a])
+                let dy = std.f64.min(bottom, bounds[a + 3]) - std.f64.max(top, bounds[a + 1])
+                area += dx * dy
+                if area >= least { break }
+            }
+            let extra = if shifts[j] != 0.0 { size * 2.0 } else { 0.0 }
+            let score = area + far * size * 4.0 + extra
+            if score < least {
+                least = score
+                labels[k + 7] = x
+                labels[k + 8] = y
+                labels[k + 9] = far
+                labels[k + 10] = side
+                let a = 4 * taken
+                bounds[a] = left
+                bounds[a + 1] = top
+                bounds[a + 2] = right
+                bounds[a + 3] = bottom
+            }
+            if score <= far * size * 4.0 + extra { break }
+        }
+        taken += 1
+    }
+    1
+}
+
+// Nest seeds closure debris from the exact interpolated x-coordinate.
+// Normalize before squaring so browser hypot and Love use the same
+// rounding, even for oblique segments with highly unequal magnitudes.
+priv fn path_distance(dx: f64, dy: f64) -> f64 {
+    let m = std.f64.max(std.f64.abs(dx), std.f64.abs(dy))
+    if m == 0.0 { return 0.0 }
+    let a = dx / m
+    let b = dy / m
+    std.f64.sqrt(a * a + b * b) * m
+}
+
+// Coordinates in lanes 0 and 1. Lane 2 accumulates arc distance for
+// partial traces, simulation previews, closures and character positions.
+@export("wayz_measure")
+pub fn measure_route(mut line: [f64]) -> u32 { measure_shape(mut line) }
+
+priv fn measure_shape(mut line: [f64]) -> u32 {
+    let n = line.len / 3
+    if n == 0 || n * 3 != line.len { return 0 }
+    line[2] = 0.0
+    for i in 1..n {
+        let p = 3 * i
+        line[p + 2] = line[p - 1] + path_distance(line[p] - line[p - 3], line[p + 1] - line[p - 2])
+    }
+    n.to_u32()
+}
+
+priv fn arc(mut line: [f64], x0: f64, y0: f64, ax: f64, ay: f64, bx: f64, by: f64, x1: f64, y1: f64, steps: u64) -> u32 {
+    let n = steps + 1
+    if line.len < 3 * n { return 0 }
+    for i in 0..n {
+        let u = i.to_f64() / steps.to_f64()
+        let v = 1.0 - u
+        let h = 3.0 * v * v * u
+        let t = 3.0 * v * u * u
+        line[i * 3] = v * v * v * x0 + h * ax + t * bx + u * u * u * x1
+        line[i * 3 + 1] = v * v * v * y0 + h * ay + t * by + u * u * u * y1
+    }
+    measure_shape(mut line[0..3 * n])
+}
+
+priv fn bend(mut line: [f64], x: [f64], y: [f64], corner: f64) -> u32 {
+    let last = x.len - 1
+    if line.len < 3 * (2 + 11 * (last - 1)) { return 0 }
+    line[0] = x[0]
+    line[1] = y[0]
+    let n = 1u64
+    for q in 1..last {
+        let ax = x[q - 1] - x[q]
+        let ay = y[q - 1] - y[q]
+        let bx = x[q + 1] - x[q]
+        let by = y[q + 1] - y[q]
+        let a = path_distance(ax, ay)
+        let b = path_distance(bx, by)
+        let radius = std.f64.min(corner, std.f64.min(a / 2.0, b / 2.0))
+        if radius < 1.0 {
+            line[n * 3] = x[q]
+            line[n * 3 + 1] = y[q]
+            n += 1
+            continue
+        }
+        let sx = x[q] + ax / a * radius
+        let sy = y[q] + ay / a * radius
+        let ex = x[q] + bx / b * radius
+        let ey = y[q] + by / b * radius
+        for i in 0..11 {
+            let u = i.to_f64() / 10.0
+            let v = 1.0 - u
+            line[3 * n] = v * v * sx + 2.0 * u * v * x[q] + u * u * ex
+            line[3 * n + 1] = v * v * sy + 2.0 * u * v * y[q] + u * u * ey
+            n += 1
+        }
+    }
+    line[3 * n] = x[last]
+    line[3 * n + 1] = y[last]
+    n += 1
+    measure_shape(mut line[0..3 * n])
+}
+
+@export("wayz_street")
+pub fn street_geometry(mut line: [f64], x0: f64, y0: f64, x1: f64, y1: f64, bulge: f64) -> u32 {
+    let dx = x1 - x0
+    if bulge != 0.0 {
+        return arc(mut line, x0, y0, x0 + dx * 0.2, y0 + bulge, x1 - dx * 0.25, y1 + bulge, x1, y1, 28)
+    }
+    let split = std.f64.max(26.0, std.f64.min(dx * 0.42, 120.0))
+    let x: [f64; 4] = [x0, x1 - split - std.f64.min(60.0, dx * 0.22), x1 - split, x1]
+    let y: [f64; 4] = [y0,y0,y1,y1]
+    bend(mut line, x, y, 40.0)
+}
+
+@export("wayz_track")
+pub fn line_track(mut line: [f64], x0: f64, y0: f64, x1: f64, y1: f64, bulge: f64) -> u32 {
+    if bulge != 0.0 {
+        let u = std.f64.min(x1 - 30.0, x0 + 26.0)
+        let offset = 18.0 + std.f64.abs(bulge) * 0.16
+        let v = if bulge > 0.0 { y1 + offset } else { y1 - offset }
+        let x: [f64; 5] = [x0, x0 + 8.0, u, std.f64.max(u + 2.0, x1 - 24.0), x1]
+        let y: [f64; 5] = [y0, y0, v, v, y1]
+        return bend(mut line, x, y, 12.0)
+    }
+    let dy = std.f64.abs(y1 - y0)
+    if dy < 2.0 {
+        let x: [f64; 2] = [x0, x1]
+        let y: [f64; 2] = [y0, y1]
+        return bend(mut line, x, y, 0.0)
+    }
+    let dx = std.f64.max(10.0, x1 - x0)
+    let run = std.f64.min(dy * 0.42, dx - 14.0)
+    let turn = x0 + std.f64.min(12.0, dx * 0.1)
+    let x: [f64; 4] = [x0, turn, turn + std.f64.max(6.0, run), x1]
+    let y: [f64; 4] = [y0, y0, y1, y1]
+    bend(mut line, x, y, 20.0)
+}
+
+@export("wayz_tunnel")
+pub fn nest_tunnel(mut line: [f64], x0: f64, y0: f64, x1: f64, y1: f64, bulge: f64, key: u32) -> u32 {
+    let dy = y1 - y0
+    let seed = key
+    let drift = (next_town(mut seed) - 0.5) * 46.0
+    arc(mut line, x0, y0, x0 + drift + bulge, y0 + dy * 0.52, x1 - drift + bulge, y1 - dy * 0.5, x1, y1, 30)
+}
+
+@export("wayz_stem")
+pub fn nest_root(mut line: [f64], x: f64, px: f64, py: f64) -> u32 {
+    arc(mut line, x, 2.0, x, py * 0.45, px, py * 0.4, px, py - 20.0, 16)
+}
+
+// Return the endpoints of a trace and a half-open interval of interior
+// vertices. A point query requests only a single interpolated position.
+priv fn sample_route(line: [f64], mut out: [f64], offset: u64, k: f64, length: f64) -> u64 {
+    let distance = bound(k, 0.0, 1.0) * length
+    let last = line.len / 3 - 1
+    let i = 1u64
+    while i < last && line[3 * i + 2] < distance { i += 1 }
+    let p = i * 3
+    let t = (distance - line[p - 1]) / std.f64.max(0.000001, line[p + 2] - line[p - 1])
+    let dx = line[p] - line[p - 3]
+    let dy = line[p + 1] - line[p - 2]
+    out[offset] = line[p - 3] + dx * t
+    out[offset + 1] = line[p - 2] + dy * t
+    out[offset + 2] = dx
+    out[offset + 3] = dy
+    i
+}
+
+@export("wayz_path_sample")
+pub fn route_interval(line: [f64], mut out: [f64], start: f64, stop: f64, single: u32) -> u32 {
+    let n = line.len / 3
+    if n < 2 || n * 3 != line.len || out.len < 10 { return 0 }
+    let length = if line[line.len - 1] == 0.0 { 1.0 } else { line[line.len - 1] }
+    let a = sample_route(line, mut out, 0, start, length)
+    if single == 0 {
+        let b = sample_route(line, mut out, 4, stop, length)
+        while a < n - 1 && line[3 * a + 2] <= start * length { a += 1 }
+        if stop > 1.0 { b = n - 1 }
+        out[8] = a.to_f64()
+        out[9] = b.to_f64()
+    }
+    1
+}

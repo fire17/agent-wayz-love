@@ -1,0 +1,153 @@
+#av-geo .aw-places{position:absolute;inset:0;pointer-events:none;user-select:none;--goal:#1554b8;--method:#006c50;--halo:0 2px 1px white,0 -2px 1px white,-2px 0 1px white,2px 0 1px white,0 0 5px #fff}
+#av-geo :is(.aw-places,.aw-panel) button{border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;font:600 13px Rubik,sans-serif;min-height:32px;padding:6px 10px;border-radius:10px;box-shadow:none;color:#194d91;background:#fff}
+#av-geo :is(.aw-places,.aw-panel) [hidden],#av-geo #aw-detail[hidden]{display:none!important}
+#av-geo :is(.aw-places,.aw-panel) button:focus-visible{outline:3px solid #114cbf;outline-offset:2px}
+#av-geo .aw-panel header{display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#f5f8fc;border-bottom:1px solid #dae3f0;font-size:14px}
+#av-geo .aw-panel section{overflow:auto;overscroll-behavior:contain;padding:16px 20px 20px;font-size:14px;line-height:1.55}
+#av-geo .aw-panel p{margin:10px 0 14px;color:#435979;font-size:14px}
+#av-geo .aw-panel h2{font-size:21px;line-height:1.22;letter-spacing:-.3px;margin:5px 0 13px}
+#av-geo .aw-panel h3{font-size:15px;margin:22px 0 5px}
+#av-geo .aw-panel blockquote{background:#f3f7fe;border-right:3px solid #377be4;margin:9px 0 0;padding:10px 13px;border-radius:6px;font-size:15px}
+#av-geo .aw-panel small{display:block;font-weight:600;font-size:12px;color:#5a708f;margin-bottom:3px}
+#av-geo .aw-panel :is(.aw-score,.aw-meta,.aw-ratio){display:flex;align-items:center;gap:7px;color:#425678;font-size:13px}
+#av-geo .aw-panel .aw-meta,#av-geo .aw-panel .aw-ratio{justify-content:space-between}
+#av-geo :is(.aw-panel,.aw-places) .goal{color:var(--goal)}
+#av-geo :is(.aw-panel,.aw-places) .method{color:var(--method)}
+#av-geo .aw-panel .aw-entry{width:100%;text-align:right;justify-content:flex-start;gap:12px;border-radius:0;color:#183154;line-height:1.35;padding:10px 5px;border-bottom:1px solid #e2e9f2;font-size:14px;white-space:normal}
+#av-geo .aw-panel button:hover{background:#eef5ff}
+#av-geo .aw-panel button.aw-action{color:#fff;background:#1f67dc;margin-top:14px;width:100%;padding:10px}
+#av-geo .aw-panel button.aw-action:hover{background:#1256bc}
+#av-geo .aw-panel .aw-degree{display:inline-grid;place-items:center;width:23px;height:23px;flex:none;font:700 13px Rubik,sans-serif;border-radius:50%;background:#edf1f6;color:#495977}
+#av-geo .aw-panel .d1{background:#d5e9ff;color:#14365c}
+#av-geo .aw-panel .d2{background:#92c6ff;color:#102f53}
+#av-geo .aw-panel .d3{background:#286ed1;color:white}
+#av-geo .aw-panel .d4{background:#113e91;color:white}
+#av-geo .aw-panel .aw-matrix{display:grid;grid-template-columns:1.55fr 1fr 1fr;align-items:center;gap:4px;margin:14px 0;font-size:13px}
+#av-geo .aw-panel .aw-matrix span{display:flex;gap:7px;align-items:center}
+#av-geo .aw-panel .aw-matrix button{background:#f3f6fb;font-size:14px}
+#av-geo .aw-panel .aw-split{height:8px;background:#01976f;border-radius:8px;margin-top:7px;overflow:hidden}
+#av-geo .aw-panel .aw-split i{height:100%;display:block;background:#246ee9}
+#av-geo .aw-panel .aw-switch{display:flex;gap:3px;background:#eff3f9;padding:3px;border-radius:10px;margin-bottom:16px}
+#av-geo .aw-panel .aw-switch button{flex:1;padding:4px;background:none}
+#av-geo .aw-panel button.on,#av-geo .aw-panel .aw-matrix button:hover{background:#195ebf;color:white}
+#av-geo .aw-panel summary{cursor:pointer;padding:10px 0;color:#174889;font-weight:600}
+#av-geo .aw-panel details{border-bottom:1px solid #dce6f4}
+#av-geo .aw-panel pre{padding:10px;background:#f2f6fc;overflow:auto;border-radius:8px;font-size:12px}
+#av-geo .aw-panel table{width:100%;border-collapse:collapse;text-align:left;font:12px/1.8 monospace}
+#av-geo .aw-panel tr{border-bottom:1px solid #dce4ef}
+#av-geo .aw-places{inset:auto;top:0;left:0;transform-origin:0 0;direction:rtl;--halo:0 1.5px 1px white,0 -1.5px 1px white,1.5px 0 1px white,-1.5px 0 1px white,0 0 4px white;--paper:#fffffff2;color:#162e54;font:500 13px/1.25 Rubik,sans-serif}
+#av-geo .aw-places :is(button,.aw-unit,.aw-menu,.aw-caption,.aw-output,.aw-result,.aw-area){box-sizing:border-box}
+#av-geo .aw-places button{pointer-events:auto;min-width:0;white-space:nowrap}
+#av-geo .aw-places button b{font-weight:650}
+#av-geo .aw-places :is(button:disabled,button:disabled:hover){cursor:default;color:#7487a6;background:none;opacity:.66}
+#av-geo .aw-places :is(.aw-menu,.aw-unit,.aw-unit header,.aw-modes,.aw-area,.aw-key,.aw-line button,.aw-caption,.aw-focus,.aw-explain,.aw-node,.aw-stage,.aw-output,.aw-result,.aw-jumps){position:absolute}
+#av-geo .aw-places :is(.aw-area,.aw-unit header){left:0;top:0}
+#av-geo .aw-places :is(.aw-menu,.aw-unit header,.aw-key){display:flex;align-items:center;justify-content:space-between;width:100%;height:36px}
+#av-geo .aw-places .aw-menu{z-index:2;gap:6px}
+#av-geo .aw-places :is(.aw-controls,.aw-trans,.aw-jumps){display:flex;align-items:center;gap:3px}
+#av-geo .aw-places .aw-controls,#av-geo .aw-places .aw-jumps{padding:3px;border-radius:18px;background:white;box-shadow:0 1px 4px #28457624}
+#av-geo .aw-places :is(.aw-controls,.aw-trans,.aw-jumps) button{padding:3px 9px;min-height:27px;font-size:12px;background:none;border-radius:14px}
+#av-geo .aw-places :is(.aw-controls,.aw-trans,.aw-jumps) svg{width:16px;height:16px}
+#av-geo .aw-places .aw-controls .aw-total{font-size:14px}
+#av-geo .aw-places .aw-controls button:hover,#av-geo .aw-places .aw-controls [aria-pressed=true],#av-geo .aw-places .aw-jumps button:hover{background:#e0ebff}
+#av-geo .aw-places .aw-jumps{transform:translateX(-50%)}
+#av-geo .aw-places .aw-tips{color:#183963;font-size:15px;font-weight:650;text-shadow:var(--halo)}
+#av-geo .aw-places .aw-unit{border-radius:17px;outline:1px solid #fff9;background:#f8fbff38;box-shadow:inset 0 1px 0 #ffffff80}
+#av-geo .aw-places .aw-unit.aw-drag{z-index:5;background:#edf6ff96;box-shadow:0 6px 18px #163e7330}
+#av-geo .aw-places .aw-unit.aw-mark{outline:2px solid #558ff3}
+#av-geo .aw-places .aw-unit header{gap:5px;height:38px;padding:4px 8px;background:#f7fbffe0;border-radius:17px 17px 0 0;box-shadow:0 1px 0 #ffffffa3;box-sizing:border-box}
+#av-geo .aw-places .aw-unit header button{min-height:29px;padding:4px 8px;color:#15539b;background:transparent;font-size:12px}
+#av-geo .aw-places .aw-unit header .aw-grip{cursor:grab;touch-action:none;font-size:15px;color:#173965;justify-content:flex-start;flex:1;min-height:31px}
+#av-geo .aw-places .aw-unit header .aw-grip svg{color:#7396bd}
+#av-geo .aw-places .aw-unit header .aw-grip:active{cursor:grabbing}
+#av-geo .aw-places .aw-unit header .aw-run{background:#1966de;color:white;border-radius:16px;padding-inline:12px;gap:4px}
+#av-geo .aw-places .aw-unit header .aw-run svg{width:14px;height:14px}
+#av-geo .aw-places .aw-unit header button:hover{background:#e1edff}
+#av-geo .aw-places .aw-unit header button.aw-run:hover{background:#094fae}
+#av-geo .aw-places .aw-area{width:100%;height:100%;pointer-events:none}
+#av-geo .aw-places .aw-key{top:39px;height:22px;text-align:center;font-size:11.5px;font-weight:600;text-shadow:var(--halo)}
+#av-geo .aw-places .aw-key span{width:50%}
+#av-geo .aw-places .aw-line button{transform:translate(-50%,-50%);width:1px;height:29px;min-height:0;padding:0;background:none;color:#183557;font-size:13px;text-shadow:var(--halo)}
+#av-geo .aw-places .aw-line button b{position:absolute;background:#f7fbffdb;padding:3px 5px;border-radius:7px;right:17px}
+#av-geo .aw-places .aw-line button i,#av-geo .aw-places :is(.aw-node,.aw-stage) i{width:23px;height:23px;flex:none;border:2px solid white;border-radius:50%;background:#256fe2;color:white;display:grid;place-items:center;box-shadow:0 1px 3px #1e456c45;box-sizing:border-box}
+#av-geo .aw-places .aw-line button i svg{width:13px;height:13px}
+#av-geo .aw-places .aw-stop i{width:12px!important;height:12px!important;background:#008c68!important}
+#av-geo .aw-places .aw-line .aw-stop b{top:-9px;right:auto;font-size:11.5px;padding:1px 2px;background:none;color:#016048}
+#av-geo .aw-places .aw-line button[aria-pressed=true] b{background:#1a63cf;color:white;text-shadow:none}
+#av-geo .aw-places .aw-line .aw-stop[aria-pressed=true] b{background:#006e53}
+#av-geo .aw-places .aw-picked i{outline:3px solid #3880e92b}
+#av-geo .aw-places .aw-area button:hover b{text-decoration:underline;text-underline-offset:2px}
+#av-geo .aw-places :is(.aw-caption,.aw-output,.aw-result){display:block;top:auto;bottom:6px;left:8px;width:calc(100% - 16px);background:#f8fbffeb;color:#214265;text-align:center;font-size:12px;font-weight:550;line-height:1.3;padding:6px 8px;border-radius:9px}
+#av-geo .aw-places .aw-caption{height:46px;text-align:right;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;padding-block:6px;line-height:17px}
+#av-geo .aw-caption b{color:#1656ac;margin-left:5px}
+#av-geo .aw-places .aw-focus{top:44px;left:5%;width:90%}
+#av-geo .aw-places .aw-selected{display:block;overflow:hidden;text-overflow:ellipsis;width:100%;background:#ffffffdc;padding:4px 8px;min-height:26px;font-size:12.5px}
+#av-geo .aw-places :is(.aw-node,.aw-stage){transform:translate(-50%,-50%);padding:0;width:28px;height:28px;min-height:0;background:none;text-shadow:var(--halo);color:#19345c}
+#av-geo .aw-places :is(.aw-node,.aw-stage) i{background:var(--aw-ink);width:28px;height:28px}
+#av-geo .aw-places :is(.aw-node,.aw-stage) svg{width:15px;height:15px}
+#av-geo .aw-places :is(.aw-node,.aw-stage) b{position:absolute;top:100%;font-size:12px;padding:2px 3px;line-height:1.2}
+#av-geo .aw-places .aw-now i{box-shadow:0 0 0 4px #327deb43,0 1px 2px #254875}
+#av-geo .aw-places .aw-now b{color:#004fbe}
+#av-geo .aw-places .aw-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;top:44px;left:7px;right:7px;border-radius:12px;padding:3px;background:#ffffffe8}
+#av-geo .aw-places .aw-modes button{min-height:24px;padding:3px;font-size:12px;font-weight:550;background:none}
+#av-geo .aw-places .aw-modes button:hover{background:#e4efff}
+#av-geo .aw-places .aw-modes button[aria-pressed=true]{background:#1c67d8;color:white}
+#av-geo .aw-places .aw-explain{top:108px;left:6%;width:88%;font-size:12.5px;line-height:1.3;text-align:center;text-shadow:var(--halo);font-weight:550}
+#av-geo .aw-places .aw-long .aw-modes{display:flex;justify-content:center;top:4px;left:160px;right:160px;padding:2px;gap:2px;background:#e7eef8}
+#av-geo .aw-places .aw-long .aw-modes button{flex:1;font-size:11.5px}
+#av-geo .aw-places .aw-long .aw-explain{top:43px;left:0;width:100%}
+#av-geo .aw-places .aw-long .aw-result{bottom:9px;width:40%;left:5%;height:auto;max-width:390px;font-size:12px}
+#av-geo .aw-places .aw-long .aw-stage b{top:0;right:116%;line-height:24px}
+#av-geo .aw-places .aw-long .aw-stage[data-act="stage/screen"] b{right:auto;left:116%}
+#av-geo .aw-places .aw-long .aw-stage[data-act="stage/fix"] b{right:auto;left:116%}
+#av-geo .aw-places .aw-slim .aw-line .aw-stop b{font-size:10.5px}
+#av-geo .aw-places .aw-slim .aw-line .aw-lead b{font-size:12px}
+#av-geo .aw-places .aw-slim header .aw-grip{font-size:14px;padding-inline:3px}
+#av-geo .aw-places .aw-slim header .aw-run{font-size:11.5px;padding-inline:8px}
+#av-geo .aw-places .aw-slim .aw-stage b{font-size:11px}
+#av-geo .aw-far .aw-unit :is(.aw-caption,.aw-output,.aw-result,.aw-focus,.aw-explain){visibility:hidden}
+#av-geo #aw-detail.aw-panel{position:absolute;pointer-events:auto;direction:rtl;display:flex;flex-direction:column;overflow:hidden;user-select:text;background:#fff;border-radius:15px;border:1px solid #bacee6;box-sizing:border-box;text-align:right;touch-action:pan-y}
+#av-geo .aw-panel section{flex:1;min-height:0;touch-action:pan-y}
+#av-geo .aw-panel :is(button.aw-entry,h2,p,blockquote,summary){white-space:normal}
+#av-geo .aw-panel .aw-entry span{text-align:right}
+#av-geo .aw-panel .aw-entry{min-height:42px}
+#av-geo .aw-panel .aw-matrix{max-width:530px}
+#av-geo .aw-panel .aw-matrix button:not(.on):not(:hover):not(.goal):not(.method){color:#1b3353}
+#av-geo .aw-panel header button{min-height:28px}
+#wayz-nav #aw-open{color:#1453ac;background:#edf5ff}
+@media(max-width:899px){#wayz-nav #aw-open span{display:none}#wayz-nav #aw-open{padding:0 4px}}
+@media(max-width:729px){
+ #av-geo .aw-places .aw-tips{display:none}
+ #av-geo .aw-places .aw-controls button,#av-geo .aw-places .aw-controls button.aw-total{padding:3px 7px;gap:3px;font-size:12px}
+ #av-geo .aw-places .aw-controls .aw-total svg{display:none}
+ #av-geo .aw-panel section{padding:9px 12px}
+ #av-geo .aw-panel header{font-size:12px;padding:6px}
+ #av-geo .aw-panel header button{font-size:11px;padding-inline:6px}
+}
+#av-geo .aw-places .aw-unit :is(.aw-caption,.aw-result,.aw-output){top:auto}
+#av-geo .aw-places .aw-unit.aw-long .aw-result{bottom:2px;left:2%;width:30%;padding:3px 6px;font-size:11.5px}
+#av-geo .aw-places .aw-unit.aw-long .aw-stage b{right:auto;left:auto;top:100%;line-height:1.1}
+#av-geo .aw-places .aw-unit .aw-line .aw-stop b{top:-7px}
+#av-geo .aw-places .aw-line button{width:24px}
+#av-geo .aw-places .aw-line .aw-lead b{right:26px}
+#av-geo .aw-places .aw-unit .aw-line .aw-stop b{top:-7px}
+#av-geo .aw-places .aw-key{top:38px;height:18px;color:#243965}
+#av-geo .aw-places .aw-long .aw-modes{left:145px;right:145px}
+#av-geo .aw-places .aw-long .aw-stage[data-act] b{right:auto;left:auto}
+#av-geo .aw-places .aw-long .aw-result{z-index:1}
+#av-geo .aw-places .aw-tips{display:flex}
+#av-geo .aw-places .aw-tips button{background:#ffffffc9;border-radius:18px;font-size:13px;color:#18498e}
+#av-geo .aw-places .aw-tips button:hover{text-decoration:underline}
+#av-geo .aw-panel article{display:flex;align-items:center;gap:15px;padding:10px 0;border-bottom:1px solid #e0e9f5}
+#av-geo .aw-panel article button{flex:none;min-width:145px;justify-content:flex-start;background:#edf4ff}
+#av-geo .aw-panel article p{margin:0}
+@media(max-width:729px){
+ #av-geo .aw-places .aw-tips button{padding:0;width:27px;height:27px;min-height:0}
+ #av-geo .aw-panel article{align-items:flex-start;flex-direction:column;gap:6px}
+}
+@media(max-width:355px){
+ #av-geo .aw-places .aw-tips{order:0}
+ #av-geo .aw-places .aw-controls button,#av-geo .aw-places .aw-controls button.aw-total{padding:3px 4px;font-size:11px}
+ #av-geo .aw-places .aw-slim .aw-line .aw-lead b{font-size:11px}
+ #av-geo .aw-places .aw-slim .aw-line .aw-stop b{font-size:10px}
+}

@@ -1,0 +1,62 @@
+namespace drive
+
+test "picking uses strict driver radius, last inclusive cell edge, normalized tie" {
+    let drivers: [f64; 12] = [
+        556.0, 349.0, 20.0, 0.0, 0.0, 0.0,
+        577.0, 342.0, 20.0, 0.0, 0.0, 0.0
+    ]
+    assert pick(drivers, 3, 560.0, 326.0, 0.49) == 2
+    assert pick(drivers, 3, 536.0, 349.0, 1.0) == 0
+    let cells: [f64; 12] = [
+        0.0, 0.0, 10.0, 12.0, 0.0, 0.0,
+        10.0, 0.0, 19.0, 12.0, 0.0, 0.0
+    ]
+    assert pick(cells, 4, 10.0, 12.0, 1.0) == 2
+    assert pick(cells, 4, 10.0, 13.0, 1.0) == 0
+    assert canvas_up(7, 5.0) == 1
+    assert canvas_up(7, 5.001) == 0
+}
+
+test "escape stack, focus ownership and equal timestamp neighbors" {
+    assert shortcut(6, 112, 1) == 13
+    assert shortcut(6, 96, 1) == 14
+    assert shortcut(6, 64, 1) == 15
+    assert shortcut(1, 2, 1) == 0
+    assert shortcut(3, 4, 0) == 0
+    let marks: [f64; 6] = [3.0, 2.0, 3.0, 4.0, 7.0, 8.0]
+    assert neighbor(marks, 3.0, 3.0, 2.0, 1.0) == 2
+    assert neighbor(marks, 3.0, 3.0, 4.0, -1.0) == 1
+    assert neighbor(marks, 3.0, 2.0, 2.0, 1.0) == 3
+}
+
+test "step continues a driver span, arrival closes it, back resets reached count" {
+    let rows = Vec.filled(40, 0.0f64)
+    let scratch = Vec.filled(5, 0.0f64)
+    let ops: [f64; 5] = [23.0, 4.0, 5.0, 7.0, 9.0]
+    for i in 0..5 {
+        rows[i * 8] = ops[i]
+        rows[i * 8 + 1] = 12.0 + i.to_f64()
+        rows[i * 8 + 4] = 4.0
+    }
+    assert tracks(mut rows, mut scratch, 12.0) == 1
+    assert rows[2] == 1.0 && rows[3] == 0.0
+    assert rows[15] == 1.0 && rows[23] == 0.0
+    assert rows[27] == 1.0 && rows[29] == 1.0 && rows[30] == 2.0
+    assert rows[35] == 0.0
+}
+
+test "an overlapping drive and wait share a glyph with two tracks and stable traces" {
+    let axis: [f64; 6] = [0.0, 100.0, 0.0, 100.0, 0.0, 0.0]
+    let rows: [f64; 20] = [
+        0.0, 0.0, 0.0, 0.0,
+        5.0, 40.0, 0.0, 0.0,
+        15.0, 20.0, 0.0, 0.0,
+        5.0, 2.0, 7.0, 4.0,
+        8.0, 7.0, 9.0, 8.0
+    ]
+    assert lane(axis, 2, 0, mut rows, 2, 16, 0.0, 100.0, 0.0, 100.0, 100.0, 100.0, 40.0) == 1
+    assert rows[0] == 2.0 && rows[2] == 17.0
+    assert rows[6] == 0.0 && rows[10] == 1.0
+    assert rows[13] == 1.0 && rows[15] == 5.0
+    assert rows[17] == 2.0 && rows[19] == 4.0
+}

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atlas · Agent Wayz</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/atlas/atlas.css">
+<link rel="stylesheet" href="/atlas/epochs.css">
+<link rel="stylesheet" href="/atlas/phases.css">
+</head>
+<body>
+<header>
+  <a id="logo" href="/" title="Back to Agent Wayz"><svg viewBox="0 0 38 38"><rect width="38" height="38" rx="12" fill="#2366e9"/><path d="M19 31S9 21 9 15a10 10 0 0 1 20 0c0 6-10 16-10 16Z" fill="white"/><circle cx="19" cy="15" r="4.7" fill="#2366e9"/></svg><span>Agent Wayz</span></a>
+  <span class="divider"></span><b>Atlas</b>
+  <select id="maps" aria-label="Choose a map"></select>
+  <button id="mapEdit" aria-label="Map options" title="Map options" hidden>•••</button>
+  <div class="segments" id="views"><button id="mapView">Map</button><button id="timeView">Epochs</button></div>
+  <div class="space"></div>
+  <span id="health" aria-live="polite"></span>
+  <button id="new" class="border"><i data-icon="plus"></i> New map</button>
+  <button id="add" class="primary" hidden><i data-icon="pin"></i><span>Add projects</span></button>
+</header>
+<nav id="timebar" aria-label="Time filters">
+  <div class="segments" id="basis"><button id="created" title="Creation date of this local folder, app or drive log">Created</button><button id="activity" title="Folder dates and evidence from tracked sources">Activity</button></div>
+  <div id="windows">
+    <button data-days="0">All time</button><button data-days="7">7 days</button><button data-days="14">14 days</button><button data-days="30">30 days</button><button data-days="90">90 days</button>
+    <button id="custom">Custom</button>
+  </div>
+  <div id="period">
+    <button id="earlier" aria-label="Previous period">‹</button>
+    <button id="range" title="Set or save a time range"></button>
+    <button id="later" aria-label="Next period">›</button>
+    <button id="saved" aria-label="Saved time filters" title="Saved time filters">☆</button>
+    <button id="dateInfo" aria-label="What these dates mean" title="What these dates mean">i</button>
+  </div>
+</nav>
+<main>
+  <aside id="left">
+    <div id="tabs"><button id="browse">Discover</button><button id="treeTab">On map</button><button id="hide" title="Hide sidebar" aria-label="Hide sidebar">‹</button></div>
+    <div id="library">
+      <div class="search"><i data-icon="search"></i><input id="query" type="search" autocomplete="off" aria-label="Search inventory" placeholder="Find projects, apps or drives"></div>
+      <div id="filters"></div>
+      <div id="reviewHint" hidden></div>
+      <div id="context"><button id="scope"></button><button id="refresh" title="Rescan" aria-label="Rescan"><i data-icon="refresh"></i></button><button id="folder" title="Include another local folder" aria-label="Include another local folder"><i data-icon="folder"></i></button></div>
+      <div id="batch" class="row"><small class="muted" id="listed"></small><select id="dateOrder" aria-label="Sort inventory"><option value="new">Newest</option><option value="old">Oldest</option><option value="name">A–Z</option></select><button id="selectList"></button></div>
+      <div id="inventory"></div>
+      <div id="tray" hidden><div><b id="selected"></b><button id="clear">Clear</button></div><button id="define" class="border">Define project</button><button id="track" class="primary"></button></div>
+    </div>
+    <div id="organize" hidden>
+      <div class="row"><strong>Places</strong><button id="unfold">Expand</button><button id="fold">Fold</button></div>
+      <div id="tree"></div>
+      <button class="border" id="region"><i data-icon="layers"></i>Add region</button>
+    </div>
+  </aside>
+  <section id="stage" aria-label="Zoomable project atlas" tabindex="0">
+    <svg id="terrain" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+    <div id="grid"></div>
+    <div id="world"><svg id="roads" aria-hidden="true"></svg><div id="nodes"></div></div>
+    <div id="upper"><button id="reveal" class="float" title="Show sidebar" aria-label="Show sidebar"><i data-icon="menu"></i></button><div><h1 id="title"></h1><p id="summary"></p></div></div>
+    <div id="actions" class="float" hidden><button id="group" title="Add a State, County, District or City"><i data-icon="layers"></i> Region</button><button id="arrange" title="Arrange all branches"><i data-icon="layout"></i> Arrange</button><button id="undo" title="Undo last layout edit" aria-label="Undo last edit"><i data-icon="undo"></i></button></div>
+    <div id="zero" hidden></div>
+    <div id="legend" class="float"></div>
+    <div id="zoom" class="float"><button id="minus" title="Zoom out" aria-label="Zoom out">−</button><button id="fit" title="Fit all (F)">100%</button><button id="plus" title="Zoom in" aria-label="Zoom in">+</button></div>
+    <button id="help" class="float" aria-label="Atlas help">?</button>
+  </section>
+  <section id="epochs" aria-label="Epochs" hidden>
+    <div id="epochTop">
+      <button class="border" id="epochMenu" aria-label="Show sidebar"><i data-icon="menu"></i></button>
+      <div><h1 id="epochTitle"></h1><p id="epochSummary"></p></div>
+      <div class="space"></div>
+      <label>Group by <select id="grain" aria-label="Group epochs by">
+        <option value="project">Project</option><option value="auto">Auto</option><option value="day">Day</option><option value="week">Week</option>
+        <option value="month">Month</option><option value="quarter">Quarter</option><option value="year">Year</option>
+      </select></label>
+    </div>
+    <div id="chart"></div>
+    <div id="chronicle"></div>
+  </section>
+  <div id="notice" role="status" hidden></div>
+  <aside id="detail" hidden></aside>
+</main>
+<dialog id="phaseDesk" aria-label="Project phases"></dialog>
+<dialog id="dialog"><form id="form"><div class="row"><h2></h2><button type="button" id="cancel" aria-label="Close">×</button></div><div id="fields"></div><p id="problem" role="alert"></p><button class="primary" id="ok"></button></form></dialog>
+<!--live-->
+<script src="/atlas/epochs.js"></script>
+<script src="/atlas/phases.js"></script>
+<script src="/atlas/atlas.js"></script>
+</body></html>

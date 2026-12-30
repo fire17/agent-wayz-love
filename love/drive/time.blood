@@ -1,0 +1,60 @@
+namespace drive
+
+/// Count events observed at or before the playhead, preserving tie order.
+@export("wayz_seek")
+pub fn seek(times: [f64], now: f64) -> u32 {
+    let left: u64 = 0
+    let right = times.len
+    while left < right {
+        let middle = left + (right - left) / 2
+        if times[middle] <= now { left = middle + 1 } else { right = middle }
+    }
+    left.to_u32()
+}
+
+/// Return the start of the most recent attempt as a one-based event index.
+/// 1 starts or continues work, 2 resets an attempt, 0 retains its start.
+@export("wayz_attempt")
+pub fn attempt(events: [u8]) -> u32 {
+    let start: u32 = 0
+    for i in 0..events.len {
+        if events[i] == 2 { start = 0 }
+        else if events[i] == 1 && start == 0 { start = i.to_u32() + 1 }
+    }
+    start
+}
+
+/// Compute progress separately from actual completion. A wait holds the
+/// clock. A block caps the fraction. Arrival takes 1.1 seconds to settle.
+/// The caller passes productive seconds after excluding sleep and pauses.
+@export("wayz_progress")
+pub fn progress(kind: u32, elapsed: f64, age: f64, size: u32, started: u32) -> f64 {
+    if kind == 0 { return 0.0 }
+    let weights: [f64; 5] = [2.0, 4.0, 7.0, 11.0, 16.0]
+    let at = if size > 0 && size <= 5 { size.to_u64() - 1 } else { 1u64 }
+    let positive = if elapsed < 0.0 { 0.0 } else { elapsed }
+    let run = 0.1 + 0.74 * (1.0 - std.f64.exp(-positive / (weights[at] * 45.0)))
+    if kind == 3 {
+        if age >= 1.1 { return 1.0 }
+        let before = if started == 0 { 0.0 } else { run }
+        let v = if age < 0.0 { 1.0 } else { 1.0 - age / 1.1 }
+        return before + (1.0 - before) * (1.0 - v * v * v * v)
+    }
+    if kind == 2 && run > 0.7 { return 0.7 }
+    run
+}
+
+@export("wayz_halt")
+pub fn halt(age: f64) -> f64 {
+    if age < 0.0 || age >= 3.2 { 0.0 } else { 1.0 - age / 3.2 }
+}
+
+/// Motion of a filed request in map coordinates. Use the same curve for the
+/// waypoint and trail. Clamp at both ends even if the observer misses frames.
+@export("wayz_request_axis")
+pub fn request_axis(start: f64, finish: f64, arch: f64, u: f64) -> f64 {
+    if u <= 0.0 { return start }
+    if u >= 1.0 { return finish }
+    let t = u * u * (3.0 - 2.0 * u)
+    start + (finish - start) * t - arch * 4.0 * t * (1.0 - t)
+}

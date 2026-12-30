@@ -1,0 +1,157 @@
+namespace drive
+
+priv fn offset_position(line: [f64], mut pos: [f64], k: f64, length: f64) {
+    let _ignored = sample_route(line, mut pos, 0, k, length)
+    let d = path_distance(pos[2], pos[3])
+    if d > 0.0 {
+        let dx = pos[2]
+        pos[2] = -pos[3] / d
+        pos[3] = dx / d
+    } else {
+        pos[2] = 0.0
+        pos[3] = 1.0
+    }
+}
+
+priv fn lane_light(mut out: [f64], i: u64, x: f64, y: f64, radius: f64, power: f64) -> u64 {
+    let p = circle(mut out, i, x, y, radius * 1.2, 0.0, 7.0)
+    p = ink(mut out, p, 3.0, 114.0)
+    if power > 0.04 {
+        p = ink(mut out, p, 1.0, power * 0.45)
+        p = circle(mut out, p, x, y, radius * 3.0, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 115.0)
+        p = ink(mut out, p, 1.0, power)
+        p = circle(mut out, p, x, y, radius * 1.25, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 116.0)
+        p = ink(mut out, p, 1.0, 1.0)
+    }
+    p
+}
+
+/// Jam heat grows towards the question at the head of the queue.
+/// Keep the tail's first cap rounded, then switch to flat joins.
+@export("wayz_jam")
+pub fn jam_strip(line: [f64], mut out: [f64], start: f64, end: f64, scale: f64, time: f64, width: f64) -> u32 {
+    if end <= start { return 1 }
+    if line.len < 6 || line.len % 3 != 0 || out.len < 160 || scale <= 0.0 { return 0 }
+    let length = if line[line.len - 1] > 0.0 { line[line.len - 1] } else { 1.0 }
+    let span = (end - start) * length
+    let count = bound(std.f64.floor(span / 10.0 + 0.5), 3.0, 13.0).to_u64()
+    let beat = 0.5 + 0.5 * std.f64.sin(time * 2.6)
+    let p = pen(mut out, 0, 11.0)
+    p = pen(mut out, p, 37.0)
+    p = pair(mut out, p, 35.0, start, end)
+    p = ink(mut out, p, 1.0, 0.2 + beat * 0.1)
+    p = pair(mut out, p, 4.0, 100.0, width * 2.1)
+    p = ink(mut out, p, 1.0, 0.09 + beat * 0.05)
+    let pulse: [f64; 4] = [0.35,0.55,0.75,0.9]
+    for i in 0..4 {
+        p = pair(mut out, p, 35.0, start + (end - start) * pulse[i], end)
+        p = pair(mut out, p, 4.0, 3.0, width * 2.0)
+    }
+    p = ink(mut out, p, 1.0, 1.0)
+    p = pair(mut out, p, 35.0, start + (end - start) * 0.97, end)
+    p = pair(mut out, p, 4.0, 113.0, width)
+    for i in 0..count {
+        let a = i.to_f64() / count.to_f64()
+        let b = (i + 1).to_f64() / count.to_f64()
+        let color = 101.0 + std.f64.floor(i.to_f64() / (count - 1).to_f64() * 12.0 + 0.5)
+        p = pair(mut out, p, 35.0, start + (end - start) * a, start + (end - start) * b)
+        p = pair(mut out, p, 4.0, color, width)
+        if i == 0 { p = pen(mut out, p, 36.0) }
+    }
+    p = pen(mut out, p, 33.0)
+    let step = 21.0 * scale
+    let distance = step * 0.6
+    let radius = std.f64.max(1.4, width * 0.15)
+    let pos: [f64; 4] = [0.0; 4]
+    while distance < span {
+        if out.len < p + 67 { return 0 }
+        offset_position(line, mut pos, end - distance / length, length)
+        let f = std.f64.max(0.0, std.f64.sin(time * 4.2 - distance / step * 0.95))
+        let dx = pos[2] * (width * 0.27)
+        let dy = pos[3] * (width * 0.27)
+        p = lane_light(mut out, p, pos[0] - dx, pos[1] - dy, radius, f * f)
+        p = lane_light(mut out, p, pos[0] + dx, pos[1] + dy, radius, f * f)
+        distance += step
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+priv fn parallel_edge(line: [f64], mut out: [f64], cursor: u64, length: f64, start: f64, end: f64, shift: f64) -> u64 {
+    let pos: [f64; 4] = [0.0; 4]
+    offset_position(line, mut pos, start, length)
+    let p = pen(mut out, cursor, 2.0)
+    p = pair(mut out, p, 6.0, pos[0] + pos[2] * shift, pos[1] + pos[3] * shift)
+    for i in 1..(line.len / 3 - 1) {
+        let k = 3 * i
+        if line[k + 2] <= start * length || line[k + 2] >= end * length { continue }
+        let dx = line[k + 3] - line[k - 3]
+        let dy = line[k + 4] - line[k - 2]
+        let d = path_distance(dx, dy)
+        if d == 0.0 { d = 1.0 }
+        p = pair(mut out, p, 7.0, line[k] - dy / d * shift, line[k + 1] + dx / d * shift)
+    }
+    offset_position(line, mut pos, end, length)
+    pair(mut out, p, 7.0, pos[0] + pos[2] * shift, pos[1] + pos[3] * shift)
+}
+
+priv fn road_spark(mut out: [f64], cursor: u64, x: f64, y: f64, radius: f64, scale: f64) -> u64 {
+    let p = pen(mut out, cursor, 2.0)
+    for i in 0..8 {
+        let a = -std.f64.PI / 2.0 + i.to_f64() * std.f64.PI / 4.0
+        let r = if i % 2 == 0 { radius } else { radius * 0.3 }
+        p = pair(mut out, p, if i == 0 { 6.0 } else { 7.0 }, x + std.f64.cos(a) * r, y + std.f64.sin(a) * r)
+    }
+    p = pen(mut out, p, 24.0)
+    p = pair(mut out, p, 4.0, 117.0, 1.6 * scale)
+    ink(mut out, p, 3.0, 80.0)
+}
+
+/// A pair of golden margins follows the original route, including its
+/// bends. A moving highlight can straddle several segments at once.
+@export("wayz_upgrade")
+pub fn upgraded_strip(line: [f64], mut out: [f64], start: f64, end: f64, scale: f64, time: f64, width: f64) -> u32 {
+    if end <= start { return 1 }
+    if line.len < 6 || line.len % 3 != 0 || out.len < 6 * line.len + 128 || scale <= 0.0 { return 0 }
+    let length = if line[line.len - 1] > 0.0 { line[line.len - 1] } else { 1.0 }
+    let span = (end - start) * length
+    let off = width / 2.0 + 1.2 * scale
+    let reach = std.f64.min(span * 0.5, 46.0 * scale)
+    let elapsed = time * 34.0 * scale
+    let period = span + reach * 2.0
+    let periods = if elapsed < 0.0 { std.f64.ceil(elapsed / period) } else { std.f64.floor(elapsed / period) }
+    let run = elapsed - periods * period - reach
+    let p = pen(mut out, 0, 11.0)
+    p = pen(mut out, p, 37.0)
+    let sides: [f64; 2] = [-off,off]
+    for i in 0..2 {
+        p = parallel_edge(line, mut out, p, length, start, end, sides[i])
+        p = pair(mut out, p, 4.0, 117.0, 4.6 * scale)
+        p = pair(mut out, p, 4.0, 118.0, 3.0 * scale)
+    }
+    for layer in 0..2 {
+        let k = if layer == 0 { 1.0 } else { 0.55 }
+        let color = if layer == 0 { 119.0 } else { 80.0 }
+        let a = bound(start + (run - reach * k / 2.0) / length, start, end)
+        let b = bound(start + (run + reach * k / 2.0) / length, start, end)
+        if b <= a { continue }
+        for i in 0..2 {
+            p = parallel_edge(line, mut out, p, length, a, b, sides[i])
+            p = pair(mut out, p, 4.0, color, 2.6 * scale)
+        }
+    }
+    if run > 0.0 && run < span {
+        let g = std.f64.sin(run / span * std.f64.PI)
+        if g > 0.25 {
+            let pos: [f64; 4] = [0.0; 4]
+            offset_position(line, mut pos, start + run / length, length)
+            for i in 0..2 {
+                p = road_spark(mut out, p, pos[0] + pos[2] * sides[i], pos[1] + pos[3] * sides[i], 9.0 * scale * g, scale)
+            }
+        }
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}

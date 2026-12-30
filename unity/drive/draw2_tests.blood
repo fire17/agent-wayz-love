@@ -1,0 +1,142 @@
+namespace drive
+
+test "card fallback and obstacle avoidance preserve the selection" {
+    let boxes: [f64; 8] = [0.0,0.0,300.0,160.0,0.0,0.0,80.0,160.0]
+    let result: [f64; 5] = [0.0; 5]
+    assert carpet_layout(boxes, mut result, 0, 1, 30.0, 28.0, 50.0, 30.0, 1.0, 0, 0.0, 0.0) == 1
+    assert result[0] == 93.0 && result[1] == -13.0
+    assert carpet_layout(boxes, mut result, 0, 1, 30.0, 28.0, 350.0, 30.0, 1.0, 0, 0.0, 0.0) == 1
+    assert result[0] == 0.0 && result[1] == -105.0
+    assert carpet_layout(boxes, mut result, 1, 1, 30.0, 28.0, 350.0, 30.0, 1.0, 0, 0.0, 0.0) == 0
+}
+
+test "driver plate, dial, refusal and wind commands use bounded spans" {
+    let rooms: [f64; 4] = [-50.0,0.0,50.0,80.0]
+    let out: [f64; 104] = [0.0; 104]
+    assert driver_plate(rooms, mut out, 0.0, 0.0, 50.0, 12.0, 1.2, 5) > 14
+    assert out[1] < 0.0
+    assert speed_dial(mut out, 1.0, 2.0, 9.0, 6.0, 0.7, 1, 1) > 60
+    assert wind_streaks(mut out, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0) == 1
+    assert wind_streaks(mut out, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0) == 99
+    assert refusal_stamp(mut out, 0.0, 0.0, 1.3) == 30
+}
+
+test "route focus prefers the first active item with the newest clock" {
+    let hits: [f64; 10] = [4.0,7.0,1.0,1.0,3.0,4.0,1.0,4.0,4.0,20.0]
+    assert itinerary_focus(hits) == 3
+    let cells: [f64; 18] = [2.0,2.0,0.0,1.0,4.0,0.0,1.0,1.0,1.0,0.0,0.0,0.0,2.0,2.0,0.0,0.0,2.0,1.0]
+    let out: [f64; 36] = [0.0; 36]
+    assert itinerary(cells, mut out) == 1
+    assert out[0] == 1.0 && out[2] == 1.0
+    assert out[5] == 0.0 && out[6] == 3.0 && out[7] == 2.0
+    assert out[8] == 1.0 && out[9] == 1.0 && out[10] == 2.0
+    assert itinerary(cells, mut out[0..35]) == 0
+}
+
+test "a jam and a highlighted upgrade follow an angled measured route" {
+    let path: [f64; 9] = [0.0,0.0,0.0,60.0,80.0,100.0,120.0,80.0,160.0]
+    let out = Vec.filled(960, 0.0f64)
+    let hot = jam_strip(path, mut out[0..960], 0.0, 1.0, 1.0, 0.8, 18.0)
+    assert hot > 200 && hot < 960
+    assert out[0] == 11.0 && out[hot.to_u64() - 2] == 12.0
+    assert jam_strip(path, mut out[0..160], 0.0, 1.0, 1.0, 0.8, 18.0) == 0
+    let shine = upgraded_strip(path, mut out[0..960], 0.0, 1.0, 1.0, 3.0, 18.0)
+    assert shine > 100 && shine < 960
+    assert out[0] == 11.0 && out[shine.to_u64() - 2] == 12.0
+    assert upgraded_strip(path, mut out[0..960], 0.8, 0.6, 1.0, 1.0, 1.0) == 1
+}
+
+test "gate and question signs keep their complete halo and foreground passes" {
+    let out = Vec.filled(576, 0.0f64)
+    for held in 0..2 {
+        let n = gate_badge(mut out[0..448], 4.0, 20.0, 1.6, 0.4, held.to_u32())
+        assert n > 300 && n < 449
+        assert out[0] == 11.0 && out[n.to_u64() - 2] == 12.0
+    }
+    let n = question_badge(mut out[0..576], 20.0, 30.0, 1.3, 0.35, 4.0, 2.0, 0.01)
+    assert n > 450 && n <= 577
+    assert out[0] == 11.0 && out[n.to_u64() - 2] == 12.0
+    assert question_badge(mut out[0..448], 20.0, 30.0, 1.3, 0.35, 4.0, 2.0, 0.01) == 0
+    assert medal_badge(mut out[0..128], 60.0, 60.0, 1.0, 3.0, 1) > 65
+    assert traffic_badge(mut out[0..128], 60.0, 60.0, 1.0, 3.0) > 75
+}
+
+test "frame route prioritizes depth, distance, and the first learned alternate" {
+    let sources: [f64; 12] = [1.0,2.0,2.0,0.0,1.0,3.0,8.0,0.0,1.0,3.0,6.0,0.0]
+    assert main_route(sources) == 3
+    let frame: [f64; 20] = [0.0,2.0,3.0,1.0,0.8,1.0,0.0,0.0,0.0,1.0,
+                            1.0,1.0,30.0,0.0,1.0,3.0,10.0,0.0,0.0,0.5]
+    let out: [f64; 40] = [0.0; 40]
+    assert frame_roads(frame, mut out, 2) == 41
+    assert out[3] == 0.0 && out[13] == 0.0 && out[16] == 0.0
+    assert out[23] == 1.0 && out[26] == 0.8 && out[28] == 104.0
+    assert out[33] == 0.0 && out[37] == 0.5 && out[38] == -104.0
+    assert frame_roads(frame[0..19], mut out, 0) == 0
+    assert frame_roads(frame, mut out[0..39], 0) == 0
+    assert ground_sizes(mut out, 0.1, 1, 1.5, 20.0, 10.0, 1.5, 1.0) == 1
+    assert out[0] == 30.0 && out[3] == 22.5 && out[4] == 1.9
+}
+
+test "road signs, jams, traveller clearance and motion share world scale" {
+    let radii: [f64; 4] = [20.0,30.0,40.0,50.0]
+    let input: [f64; 12] = [10.0,40.0,200.0,1.0,1.0,0.0,1.0,0.0,0.0,1.0,2.0,0.0]
+    let out: [f64; 20] = [0.0;20]
+    assert sign_layout(input, mut out, radii, 1.0, 18.0, 2.0, 1, 0) == 21
+    assert out[1] == 0.0 && out[4] == 0.74
+    assert out[11] == 1.0 && out[12] == 59.0 && out[13] == 42.0
+    assert strip_bounds(radii, mut out, 1, 2, 1, 1, 100.0, 1.0, 24.0) == 1
+    assert out[0] == 0.34 && out[1] == 1.0 - 0.54
+    assert strip_bounds(radii, mut out, 1, 2, 0, 0, 100.0, 1.0, 24.0) == 2
+    assert out[0] == 0.0 && out[1] == 0.54
+    assert standing_boxes(mut out, 0.0, 0.0, 0.1, 0.1, 2.0, 1.0) == 1
+    assert out[0] == -34.0 && out[1] == -92.0 && out[5] == -192.0
+    assert standing_boxes(mut out, 0.0, 0.0, 40.0, 0.0, 2.0, 1.0) == 0
+    assert driver_flight(mut out, 0.0, 0.0, 80.0, 60.0, 0.016) == 1
+    assert out[0] > 0.0 && out[0] < 80.0 && out[2] == 100.0 && out[3] == 1.0
+}
+
+test "traveller streams support idle poses, motion and a full trail" {
+    let out: [f64; 300] = [0.0; 300]
+    let line: [f64; 6] = [0.0,0.0,0.0,200.0,0.0,200.0]
+    let n = ant_driver(mut out, 2.0, 3.0, 0.7, 1.2, 4.0, 9.0, 0, 1)
+    assert n > 140 && n <= 161
+    assert ant_driver(mut out[0..160], 2.0, 3.0, 0.7, 1.2, 4.0, 9.0, 1, 0) == n - 9
+    assert light_driver(line, mut out, 1.0, 1.0, 0.2, 5.0) == 300
+    assert light_driver(line, mut out, 1.0, 0.0, 0.2, 5.0) == 14
+    assert driver_mood(mut out, 1.0, 2.0, 1.0, 3.5, 2) > 20
+    assert guide_pose(mut out, 2, 12.0, 8.0, 1.2, 0.2, 1, 1, 0.4) > 25
+    assert out[0] == 0.2 + 2.0 * 1.7 && out[2] == 0.0
+    assert guide_pose(mut out, 6, 12.0, 8.0, 1.2, 0.2, 0, 0, 0.4) == 0
+}
+
+test "district tags and titles track visible points and avoid blocked slots" {
+    let input: [f64; 13] = [2.0,1.0,34.0,1.0,80.0,30.0,1.0,10.0,1.0,40.0,45.0,0.5,0.0]
+    let out: [f64; 32] = [0.0; 32]
+    assert district_layers(input, mut out, 0, 0, 16.0) == 21
+    assert out[1] == 0.34 && out[4] == -34.0 && out[5] == -22.0
+    assert district_layers(input, mut out, 1, 0, 16.0) == 19
+    assert district_layers(input, mut out, 2, 0, 16.0) == 28
+    assert out[22] == -44.0 && out[23] == 46.0
+    let obstacles: [f64; 8] = [70.0,10.0,94.0,74.0,111.0,3.0,170.0,88.0]
+    assert title_slot(mut obstacles, 87.0, 40.0, 10.0, 14.0, 0.0, 300.0, 0.0, 300.0, 1.0) == 56.0
+    assert district_anchor(mut out, 1.0, 400.0, 60.0, 20.0, 460.0, 0.0, 600.0, 10.0, 200.0) == 1
+    assert out[0] == 260.0 && out[1] == 38.0
+    let dot: [f64; 2] = [2.0,3.0]
+    assert starting_dots(dot, mut out, 0.0) == 28
+}
+
+test "leaders, badge overlap and phrase roots have bounded output" {
+    let labels: [f64; 12] = [2.0,3.0,6.0,14.0,6.0,12.0,1.0,2.0,20.0,1.0,1.0,0.75]
+    let boxes: [f64; 4] = [0.0,13.0,11.0,27.0]
+    let out: [f64; 72] = [0.0; 72]
+    assert name_pass(labels, boxes, mut out) == 19
+    assert out[1] == 0.375 && out[12] == 1.0 && out[13] == 0.75
+    let cover: [f64; 5] = [0.0,13.0,11.0,27.0,0.75]
+    let spots: [f64; 6] = [0.0,30.0,3.0,4.0,18.0,1.0]
+    assert restore_names(cover, spots[0..3], mut out) == 1
+    assert restore_names(cover, spots, mut out) == 7
+    let rows: [f64; 13] = [1.0,0.0,4.0,2.0,4.0,5.0,1.0,0.0,1.0,60.0,100.0,1.0,0.0]
+    assert word_roots(rows, mut out, 1, 0.0, 120.0, 1.0, 0.0) == 1
+    assert word_roots(rows, mut out, 1, 0.0, 120.0, 6.0, 0.0) == 72
+    assert word_roots(rows, mut out[0..70], 1, 0.0, 120.0, 6.0, 0.0) == 0
+}

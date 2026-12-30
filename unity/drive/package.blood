@@ -1,0 +1,1 @@
+Package { name: "drive", src: ".", caps: [], ffi: Ffi { symbols: ["wayz_*"] } }

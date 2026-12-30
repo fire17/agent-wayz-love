@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2317a34a'/><path d='M8 22c0-9 16-3 16-12' stroke='white' stroke-width='4' fill='none' stroke-linecap='round'/></svg>">
+<title>Love • Host resources</title>
+<style>body{max-width:42rem;margin:12vh auto;padding:1rem;font:18px system-ui;color:#192431}output{font-size:1.6rem}a{color:#165fac}</style>
+<h1>Host resources</h1><output role="status">Sampling…</output>
+<p>Live CPU uses one logical core as 100%. Peak memory covers the lifetime of this host. To view function counters, start with LLVM 20 installed and omit <code>--fast</code>.</p>
+<a href="/compare">Compare engines &amp; inspect drawing</a>
+<script>
+let prior=null
+async function sample(){
+ try{
+  const now=await(await fetch('/host-metrics')).json()
+  if(prior&&now.at>prior.at)document.querySelector('output').value='CPU '+(100*(now.cpu-prior.cpu)/(now.at-prior.at)).toFixed(2)+'% · Peak '+now.peakMiB.toFixed(1)+' MiB'
+  prior=now
+ }catch{document.querySelector('output').value='Host unavailable'}
+ setTimeout(sample,1250)
+}
+sample()
+</script>

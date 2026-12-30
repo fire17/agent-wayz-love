@@ -1,0 +1,28 @@
+namespace host
+
+test "One actor key belongs to one map" {
+    assert scope_key("a","Ada").len() == 26
+    assert scope_key("a","Ada") != scope_key("a","Ben")
+    assert scope_key("a","Ada") != scope_key("b","Ada")
+    assert scope_key("a","Ada") == scope_key("a","Ada")
+}
+
+test "Without actors a route catalog is valid and empty" {
+    let buf = std.bytes.Bytes.with_capacity(64)
+    buf.push_str("{\"n\":1,\"t\":20,\"o\":{\"op\":\"map\"}}\n")
+    let tracks = build_tracks(buf,"scope","v") ?? empty_tracks()
+    assert tracks.catalog == "{\"groups\":{},\"labels\":{}}"
+    assert tracks.version == "v"
+}
+
+test "One actor sees assigned places while free text stays private" {
+    let buf = std.bytes.Bytes.with_capacity(512)
+    buf.push_str("{\"n\":1,\"t\":1,\"o\":{\"op\":\"place\",\"id\":\"node-id\",\"who\":\"Ada\",\"title\":\"Initial\"}}\n")
+    buf.push_str("{\"n\":3,\"t\":3,\"by\":\"Ada\",\"o\":{\"op\":\"step\",\"id\":\"node-id\",\"text\":\"private\"}}\n")
+    let tracks = build_tracks(buf,"scope","test") ?? empty_tracks()
+    assert tracks.gap
+    assert tracks.lanes.len() == 1
+    assert tracks.lanes[0].body.contains("Initial")
+    assert !tracks.lanes[0].body.contains("private")
+    assert !tracks.lanes[0].body.contains("node-id")
+}

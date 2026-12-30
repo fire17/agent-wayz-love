@@ -1,0 +1,124 @@
+namespace drive
+
+priv fn line_stroke(mut out: [f64], i: u64, id: f64, extent: f64, color: f64, width: f64) -> u64 {
+    let p = pair(mut out, i, 15.0, id, extent)
+    pair(mut out, p, 4.0, color, width)
+}
+
+/// Lines shades each prerequisite with its region. Preserve both passes
+/// for the live trace so parallel or overlapping roads paint in source order.
+@export("wayz_paint_lines")
+pub fn paint_lines(input: [f64], mut out: [f64]) -> u32 {
+    let n = input.len / 9
+    if input.len != n * 9 || out.len < 42 * n { return 0 }
+    let p = 0u64
+    for i in 0..n {
+        let k = 9 * i
+        let way = input[k] != 0.0
+        let birth = input[k + 1]
+        p = line_stroke(mut out, p, i.to_f64(), birth, 44.0, 17.0)
+        p = pair(mut out, p, 15.0, i.to_f64(), birth)
+        p = ink(mut out, p, 1.0, if way { 0.22 } else { 0.42 })
+        if way { p = pen(mut out, p, 30.0) }
+        p = pair(mut out, p, 4.0, input[k + 6], if way { 5.0 } else { 9.0 })
+        p = ink(mut out, p, 16.0, 0.0)
+        p = ink(mut out, p, 1.0, 1.0)
+    }
+    for i in 0..n {
+        let k = 9 * i
+        let dream = input[k + 2]
+        if dream > 0.0 {
+            p = line_stroke(mut out, p, i.to_f64(), dream, 45.0, if input[k] > 0.0 { 3.0 } else { 5.0 })
+        }
+    }
+    for i in 0..n {
+        let k = 9 * i
+        let live = input[k + 3]
+        if live > 0.0 {
+            let bad = input[k + 4] > 0.0
+            p = line_stroke(mut out, p, i.to_f64(), live, if bad { 46.0 } else { input[k + 6] }, 11.0)
+            p = line_stroke(mut out, p, i.to_f64(), live, if bad { 47.0 } else { 48.0 }, 4.0)
+        }
+    }
+    p.to_u32() + 1
+}
+
+/// The same state table as streets. Column ten contains the preferred
+/// label side and eleven selects an area in the Lines palette.
+@export("wayz_line_stops")
+pub fn line_stops(stops: [f64], mut out: [f64], scale: f64) -> u32 {
+    let n = stops.len / 12
+    if stops.len != n * 12 || out.len < 96 * n || scale <= 0.0 { return 0 }
+    let size = bound(12.0 / scale, 13.0, 23.0)
+    let p = 0u64
+    for i in 0..n {
+        let k = i * 12
+        let born = stops[k + 2]
+        if born <= 0.0 { continue }
+        let x = stops[k]
+        let y = stops[k + 1]
+        let alpha = stops[k + 3]
+        let blocked = stops[k + 4] == 2.0
+        let done = stops[k + 4] == 3.0
+        let age = stops[k + 5]
+        let end = stops[k + 8] != 0.0
+        let radius = (if end { 17.0 } else { 10.5 }) * born
+        let pop = if done && age < 0.5 { 1.0 + std.f64.sin(age / 0.5 * std.f64.PI) * 0.4 } else { 1.0 }
+        p = ink(mut out, p, 1.0, alpha)
+        if done && age < 0.9 {
+            p = circle(mut out, p, x, y, radius + age * 46.0, 0.0, 7.0)
+            p = ink(mut out, p, 29.0, 0.8 * (1.0 - age / 0.9))
+        }
+        let fill = if done { 49.0 } else if blocked { 46.0 } else if stops[k + 7] >= 1.0 { 50.0 } else { 1.0 }
+        p = circle(mut out, p, x, y, radius * pop, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, fill)
+        p = pair(mut out, p, 4.0, if done { 51.0 } else { stops[k + 11] }, if done { 3.0 } else { 5.0 })
+        if done || blocked {
+            p = paint_cross(mut out, p, x, y, radius * 0.85, done, if done { 52.0 } else { 1.0 })
+        }
+        if stops[k + 9] != 0.0 {
+            p = circle(mut out, p, x, y, radius + 8.0, 0.0, 7.0)
+            p = pair(mut out, p, 4.0, 53.0, 3.0)
+        }
+        if scale > 0.3 || end {
+            out[p] = 18.0
+            out[p + 1] = i.to_f64()
+            out[p + 2] = radius + 3.0
+            out[p + 3] = if end { size * 1.12 } else { size }
+            out[p + 4] = if end { 700.0 } else { 500.0 }
+            out[p + 5] = if done { 54.0 } else { 55.0 }
+            out[p + 6] = 132.0 * std.f64.max(1.0, size / 17.0)
+            out[p + 7] = 56.0
+            out[p + 8] = alpha * born
+            p = ink(mut out, p + 9, 28.0, stops[k + 10])
+        }
+        p = ink(mut out, p, 1.0, 1.0)
+    }
+    p.to_u32() + 1
+}
+
+/// Render the time grid below the graph, or the single running clock above it.
+@export("wayz_time_grid")
+pub fn time_grid(mut out: [f64], scale: f64, px: f64, left: f64, right: f64, top: f64, bottom: f64, text_y: f64, now: f64, clock: u32) -> u32 {
+    if scale <= 0.0 || px <= 0.0 || out.len < 1280 { return 0 }
+    let p = 0u64
+    let step = if scale > 0.8 { 5.0 } else if scale > 0.36 { 10.0 } else { 20.0 }
+    let minute = 0.0f64
+    while minute < 400.0 {
+        let x = if clock != 0 { now * px } else { minute * px }
+        if clock == 0 && x > std.f64.max(0.0, right) { break }
+        if clock != 0 || x >= left - 40.0 {
+            p = pen(mut out, p, 2.0)
+            p = pair(mut out, p, 6.0, x, top)
+            p = pair(mut out, p, 7.0, x, bottom)
+            if clock != 0 {
+                p = pair(mut out, p, 4.0, 59.0, 1.6 / scale)
+                break
+            }
+            p = pair(mut out, p, 4.0, 57.0, 1.0 / scale)
+            p = box_command(mut out, p, 31.0, minute, x, text_y, 12.0 / scale)
+        }
+        minute += step
+    }
+    p.to_u32() + 1
+}

@@ -1,0 +1,51 @@
+namespace drive
+
+test "a transitive dependency remains a prerequisite without a redundant line" {
+    let nodes: [i32; 24] = [0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 2, 0, 0, -1, 0, 0, 0, 0]
+    let edges: [u8; 9] = [0, 0, 0, 1, 0, 0, 1, 1, 0]
+    assert roads(mut nodes, mut edges) == 1
+    assert edges[6] == 1 && edges[7] == 3
+    assert nodes[22] == 2 && nodes[23] == 1
+}
+
+test "reading order, incoming drafts and cycles" {
+    let nodes: [i32; 24] = [0, 0, 1, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 2, 1, 0, 0, 0, 0]
+    let edges: [u8; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    assert roads(mut nodes, mut edges) == 1
+    assert edges[3] == 2 && nodes[13] == 1 && nodes[20] == 1
+    edges[1] = 1
+    edges[3] = 1
+    assert roads(mut nodes, mut edges) == 0
+}
+
+test "rewind, reset, blocked and arrived" {
+    let times: [f64; 4] = [1.0, 2.0, 2.0, 5.0]
+    let ops: [u8; 4] = [1, 1, 2, 1]
+    assert seek(times, 2.0) == 3 && seek(times, 0.0) == 0
+    assert attempt(ops) == 4 && halt(3.2) == 0.0
+    assert progress(2, 5000.0, 0.0, 1, 1) == 0.7
+    assert progress(3, 5.0, 1.2, 1, 1) == 1.0
+    assert progress(3, 5.0, 0.0, 1, 0) == 0.0
+}
+
+test "the critical branch runs first, release times and capacity constrain the plan" {
+    let table: [f64; 12] = [2.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 4.0, 5.0, 0.0, 0.0]
+    let needs: [i32; 9] = [0, 0, 0, 0, 0, 0, 1, 2, 0]
+    let orders: [i32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    assert schedule(mut table, needs, mut orders, 0) == 1
+    assert orders[2] == 1 && orders[6] == 2 && orders[7] == 3
+    assert orders[3] == 1 && orders[5] == 1 && orders[1] == 0 && table[11] == 9.0
+    assert schedule(mut table, needs, mut orders, 1) == 1
+    assert orders[6] == 1 && table[2] == 3.0
+}
+
+test "zoom keeps a cursor on its target and fit centers the bounds" {
+    let view: [f64; 14] = [0.0, 0.0, 1.0, 0.0, 0.0, 900.0, 600.0, 650.0, 400.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert camera(mut view, 1, 2.0, 0) == 1
+    assert axis(0, 0.0, 900.0, view[0], view[2], 200.0) == 650.0
+    assert axis(1, 0.0, 600.0, view[1], view[2], 400.0) == 100.0
+    view[9] = 600.0
+    view[10] = 300.0
+    assert camera(mut view, 0, 0.0, 1) == 1
+    assert view[0] == 950.0 && view[1] == 550.0 && view[2] == 1.5
+}

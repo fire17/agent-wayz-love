@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Agent Wayz · עלות המדידה</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#192946;font:17px/1.55 system-ui,sans-serif}main{width:min(880px,100%);margin:auto;padding:38px 22px 54px}
+header{display:flex;align-items:center;gap:11px;color:#285cb2;font-weight:650;font-size:14px}header span{color:#627387;font-weight:400}header svg{height:33px}
+h1{font-size:clamp(27px,5vw,42px);letter-spacing:-1px;margin:20px 0 5px;line-height:1.2}p{margin:0 0 18px;color:#465978}
+article{background:white;border-radius:20px;border:1px solid #d4deed;padding:20px;box-shadow:0 4px 18px #193b6409}
+nav{display:flex;gap:6px;flex-wrap:wrap}button{border:0;cursor:pointer;border-radius:10px;min-height:42px;padding:9px 14px;font:inherit;font-weight:550;font-size:15px;color:#354865;background:#eef3fb}
+button[aria-pressed=true]{background:#1d4380;color:white}button:focus-visible,summary:focus-visible{outline:3px solid #2d65cc;outline-offset:3px}
+#figures{display:grid;grid-template-columns:repeat(3,1fr);padding:20px 0;border-bottom:1px solid #dee5ef}
+#figures span{display:block;color:#475976;font-size:14px}#figures b{display:block;font-size:clamp(21px,4vw,33px);letter-spacing:-.5px;font-weight:650;font-variant-numeric:tabular-nums;text-align:right}
+h2{margin:18px 0 6px;font-size:21px}
+#legend{display:flex;gap:24px;margin-bottom:14px;font-size:14px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin-inline-end:5px}
+.plain{background:#14916d}.counters{background:#6859be}
+#pairs{display:grid;gap:13px}.pair{display:grid;grid-template-columns:134px 1fr;align-items:center;font-size:16px}
+small{display:block;color:#526786;font-size:13px}.bar{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:8px;font-size:14px;font-variant-numeric:tabular-nums;direction:ltr}
+.bar output{text-align:right}.track{background:#edf1f7;border-radius:5px;display:flex;justify-content:end;height:13px}.fill{border-radius:4px}
+#caution{padding:12px 14px;margin:20px 0 0;background:#fff6df;border-radius:12px;color:#765210;font-size:15px}
+details{margin-top:16px}summary{cursor:pointer;font-weight:600;font-size:16px}select{min-height:42px;font:inherit;border:1px solid #c5d2e3;color:inherit;background:white;padding:5px 12px;border-radius:9px}
+table{border-collapse:collapse;width:100%;margin:12px 0 0;font-size:14px}th,td{text-align:right;border-bottom:1px solid #e0e7f1;padding:6px 4px;font-variant-numeric:tabular-nums}td{direction:ltr}footer{margin-top:18px;font-size:15px}
+@media(max-width:540px){main{padding:20px 12px}article{padding:15px 12px}button{font-size:14px;padding:7px 10px}.pair{grid-template-columns:89px 1fr}small{font-size:12px}.bar{grid-template-columns:53px 1fr;gap:7px}#figures span{font-size:12px}body{font-size:16px}#figures b{font-size:20px}#legend{gap:12px}}
+</style>
+<main><header><svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#17855f"/><path d="M8 26C7 11 27 25 27 9" stroke="white" stroke-width="4" fill="none" stroke-linecap="round"/></svg><bdi>Agent Wayz Unity</bdi><span>בדיקה מקומית</span></header>
+<h1>מה עלות המדידה בשרת Love?</h1>
+<p>הרצנו את אותו תרחיש שמונה פעמים, בארבעה זוגות. בכל זוג גרסה אחת ספרה פעילות פנימית, והשנייה פעלה ללא מונים. החלפנו את סדר ההרצות בין זוג לזוג.</p>
+<article>
+<nav aria-label="בחירת מדד"><button aria-pressed="true">זמן כולל</button><button aria-pressed="false">שיא זיכרון</button><button aria-pressed="false">זמן מעבד</button></nav>
+<div id="figures" role="status"></div>
+<h2 id="metric"></h2>
+<div id="legend"><span><i class="swatch plain"></i>ללא מונים</span><span><i class="swatch counters"></i>עם מונים</span></div>
+<div id="pairs"></div>
+<p id="caution">בזמן הכולל, שתי הרצות היו מהירות יותר עם מונים ושתיים איטיות יותר. ארבעה זוגות במחשב עסוק אינם מספיקים להכרעה על ביצועי המוצר כולו.</p>
+<details><summary>פירוט זמני המשימות בכל זוג</summary>
+<p>הזמן לכל משימה מוצג באלפיות השנייה.</p>
+<select id="pair" aria-label="זוג מדידות"><option>זוג 1</option><option>זוג 2</option><option>זוג 3</option><option>זוג 4</option></select>
+<table><thead><tr><th>משימה</th><th>ללא מונים</th><th>עם מונים</th></tr></thead><tbody></tbody></table></details>
+</article>
+<footer><h2>מה נמדד</h2><p>בכל הרצה שרת מקומי חדש טיפל ב־12 משימות. כל משימה כללה הוספה, אישור, התחלה, הערה, סיום וקריאה חוזרת. הזמן הכולל כולל בקשות HTTP מקומיות ושמירה בדיסק. נתוני הזיכרון וזמן המעבד כוללים את תהליך השרת בלבד. הדפדפן וכלי התצפית לא פעלו בתרחיש הזה.</p>
+<p>החציון בכל עמודה הוא ממוצע שני הערכים האמצעיים. השינוי היחסי מחושב בין שני החציונים. כל פס מתחיל באפס והפס הארוך ביותר מסמן את המקסימום באותו מדד.</p>
+<small dir="ltr">macOS arm64 · checks/measurement.json · node benchmark.cjs</small></footer>
+</main>
+<script>
+const rows=[{"unity-host":{"rev":84,"peakMiB":2.813,"cpuSeconds":0.073335,"wallMs":1503.45,"stages":[186.046,157.998,82.656,41.721,68.259,72.6,196.3,127.431,67.532,64.679,112.311,325.915]},"unity-profile":{"rev":84,"peakMiB":3.563,"cpuSeconds":0.079111,"wallMs":1036.36,"stages":[62.709,177.253,112.89,66.228,48.713,38.94,43.97,55.83,67.276,83.92,155.603,123.026]}},{"unity-profile":{"rev":84,"peakMiB":3.641,"cpuSeconds":0.074906,"wallMs":765.28,"stages":[46.867,46.247,78.354,80.963,66.67,73.836,74.621,81.561,69.63,61.847,41.239,43.44]},"unity-host":{"rev":84,"peakMiB":2.828,"cpuSeconds":0.065507,"wallMs":821.54,"stages":[58.053,46.777,41.812,77.098,47.225,43.625,53.113,55.598,145.323,93.919,93.09,65.91]}},{"unity-host":{"rev":84,"peakMiB":2.797,"cpuSeconds":0.077249,"wallMs":1080.1,"stages":[81.211,59.835,63.43,54.838,48.463,55.297,266.872,163.436,66.572,62.798,93.71,63.635]},"unity-profile":{"rev":84,"peakMiB":3.594,"cpuSeconds":0.078404,"wallMs":2409.07,"stages":[77.682,331.344,88.512,71.147,60.132,64.202,64.353,59.995,173.913,1087.564,228.586,101.644]}},{"unity-profile":{"rev":84,"peakMiB":3.594,"cpuSeconds":0.067215,"wallMs":1276.07,"stages":[99.199,67.517,50.725,53.27,231.499,50.004,67.876,431.232,65.654,55.653,53.023,50.422]},"unity-host":{"rev":84,"peakMiB":2.875,"cpuSeconds":0.063214,"wallMs":1075.58,"stages":[53.104,415.038,79.351,141.85,56.647,53.754,48.631,41.907,45.048,66.025,36.717,37.512]}}]
+const one=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const modes=[['wallMs','זמן כולל באלפיות השנייה',1,1],['peakMiB','שיא הזיכרון ביחידות MiB',1,2],['cpuSeconds','זמן המעבד באלפיות השנייה',1000,2]]
+const names=['unity-host','unity-profile']
+const median=values=>{const s=values.slice().sort((a,b)=>a-b);return (s[1]+s[2])/2}
+function render(i){
+ all('nav button').forEach((b,j)=>b.setAttribute('aria-pressed',i===j))
+ const [key,caption,factor,precision]=modes[i]
+ const data=rows.map(r=>names.map(name=>factor*r[name][key])),peak=Math.max(...data.flat())
+ const [plain,profile]=[0,1].map(j=>median(data.map(pair=>pair[j]))),change=100*(profile/plain-1)
+ const info=[['חציון ללא מונים',plain.toFixed(precision)],['חציון עם מונים',profile.toFixed(precision)],['שינוי בחציון',(change>=0?'+':'')+change.toFixed(1)+'%']]
+ one('#figures').innerHTML=info.map(([label,value])=>'<div><span>'+label+'</span><b dir="ltr">'+value+'</b></div>').join('')
+ one('#metric').textContent=caption
+ one('#pairs').innerHTML=data.map((values,j)=>{
+  const first=Object.keys(rows[j])[0]===names[0]?'תחילה ללא מונים':'תחילה עם מונים'
+  const bars=values.map((v,k)=>'<div class="bar"><output aria-label="'+(k?'עם מונים':'ללא מונים')+'">'+v.toFixed(precision)+'</output><div class="track"><div class="fill '+(k?'counters':'plain')+'" style="width:'+100*v/peak+'%"></div></div></div>').join('')
+  return '<div class="pair"><div><b>זוג '+(j+1)+'</b><small>'+first+'</small></div><div>'+bars+'</div></div>'
+ }).join('')
+}
+function detail(){
+ const p=rows[one('#pair').selectedIndex]
+ one('tbody').innerHTML=p[names[0]].stages.map((_,i)=>'<tr><td>'+(i+1)+'</td>'+names.map(k=>'<td>'+p[k].stages[i].toFixed(3)+'</td>').join('')+'</tr>').join('')
+}
+const faster=rows.filter(r=>r[names[1]].wallMs<r[names[0]].wallMs).length
+one('#caution').textContent='ההרצה עם המונים הסתיימה מהר יותר ב־'+faster+' מתוך '+rows.length+' זוגות. ארבעה זוגות במחשב עסוק אינם מספיקים להכרעה על ביצועי המוצר כולו.'
+all('nav button').forEach((b,i)=>b.onclick=()=>render(i))
+one('#pair').onchange=detail;render(0);detail()
+</script></html>

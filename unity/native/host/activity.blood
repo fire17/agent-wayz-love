@@ -1,0 +1,124 @@
+namespace host
+
+/// Only the public, bounded activity snapshot is a source for the viewer.
+/// Never forward a raw object, a tool argument, private identifiers or file paths.
+pub fn public_label(value: str) -> bool {
+    value == "Reading files" || value == "Exploring files" || value == "Searching files" ||
+    value == "Editing files" || value == "Viewing an image" || value == "Searching the web" ||
+    value == "Running a command" || value == "Opening files" || value == "Updating the plan" ||
+    value == "Waiting for a result" || value == "Checking a command" || value == "Using a tool" ||
+    value == "Using the browser" || value == "Thinking" || value == "Running tests" ||
+    value == "Checking changes" || value == "Updating Wayz"
+}
+
+pub fn public_line(line: str) -> bool {
+    if line == "" || line.len() > 720 { return false }
+    let lower = std.text.ascii_lower_str(line)
+    let markers = ["@", "/", "\\", "<", ">", "=", "bearer ", "basic ", "authorization", "token", "key:", "api key", "apikey", "api-key", "api_key", "password", "passwd", "secret", "cookie", "sk-", "github_pat", "ghp_", "ghs_", "ghr_", "gho_", "ghu_", "aiza", "akia", "eyj", "xox", "-----begin"]
+    for i in 0..markers.len { if lower.contains(markers[i]) { return false } }
+    let chars = 0u64
+    let run = 0u64
+    for i in 0..line.len() {
+        let b = line.byte(i)
+        if b < 32 || b == 127 { return false }
+        if b == 226 && i + 1 < line.len() && (line.byte(i+1) == 128 || line.byte(i+1) == 129) {
+            let last = if i+2 < line.len() { line.byte(i+2) } else { 0 }
+            if last >= 170 && last <= 174 || last >= 166 && last <= 169 { return false }
+        }
+        if b < 128 || b >= 192 { chars += 1 }
+        if b == 32 { run = 0 } else if b < 128 || b >= 192 { run += 1 }
+        if run > 48 || chars > 180 { return false }
+    }
+    true
+}
+
+pub fn ttl(source: str) -> f64 {
+    if source == "caption" { 600.0 }
+    else if source == "status" || source == "work" { 120.0 }
+    else if source == "task" { 300.0 }
+    else if source == "title" { 60.0 }
+    else if source == "action" { 45.0 }
+    else { 0.0 }
+}
+
+pub fn recent(mut text: str, work: std.json.Cursor, now: f64) {
+    let items = work.field("recent") catch { std.json.Bad { .. } => return }
+    let written = false
+    for i in 0..5 {
+        let item = items.index(i) catch { std.json.Bad { .. } => break }
+        let label = item.str_or("label","") ?? ""
+        let at = item.f64_or("at",0.0) ?? 0.0
+        let duration = item.f64_or("seconds",-1.0) ?? -1.0
+        if !public_label(label) || at > now + 5.0 || now - at >= 600.0 || duration < 0.0 || duration >= 86400.0 { continue }
+        if written { text.push(",") }
+        written = true
+        text.push("{\"label\":")
+        text.push(std.json.encode(label))
+        text.push(",\"at\":")
+        text.push(std.json.encode(at))
+        text.push(",\"seconds\":")
+        text.push(std.json.encode(duration))
+        text.push(",\"failed\":")
+        text.push(std.json.encode(item.bool_or("failed",false) ?? false))
+        text.push("}")
+    }
+}
+
+pub fn activity_data(text: str, now: f64) -> str {
+    let bytes: [u8] = text
+    let doc = std.json.Cursor.new(bytes)
+    let source = doc.str_or("source","") ?? ""
+    let caption = doc.str_or("text","") ?? ""
+    let t = doc.f64_or("t",0.0) ?? 0.0
+    if ttl(source) == 0.0 { return "" }
+    let work = doc.field("work") ?? doc
+    let phase = work.str_or("phase","") ?? ""
+    let since = work.f64_or("since",0.0) ?? 0.0
+    let count = work.u64_or("count",65) ?? 65
+    let valid = public_label(phase) && since <= now + 5.0 && now - since < 120.0 && count <= 64
+    if source == "work" || t > now + 5.0 || now - t >= ttl(source) || !public_line(caption) {
+        if !valid { return "" }
+        source = "work"
+        t = since
+        caption = phase.clone()
+    }
+    let data = "{\"source\":"
+    data.push(std.json.encode(source))
+    data.push(",\"t\":")
+    data.push(std.json.encode(t))
+    data.push(",\"text\":")
+    data.push(std.json.encode(caption))
+    data.push(",\"until\":")
+    data.push(std.json.encode(t + ttl(source)))
+    if valid {
+        data.push(",\"work\":{\"phase\":")
+        data.push(std.json.encode(phase))
+        data.push(",\"since\":")
+        data.push(std.json.encode(since))
+        data.push(",\"count\":")
+        data.push(std.json.encode(count))
+        data.push(",\"recent\":[")
+        recent(mut data, work, now)
+        data.push("]}")
+    }
+    data.push("}")
+    data
+}
+
+pub fn pulse(cfg: Settings, name: str, now: f64) -> str needs { std.sys.Fs } {
+    if !public_line(name) || name.len() > 96 || name == "__proto__" || name == "constructor" { return "{}" }
+    let path = cfg.home.clone()
+    path.push("/activity.json")
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path,8192) catch { std.sys.IoError { .. } => return "{}" }
+    let text = bytes.to_str() catch { std.Malformed { .. } => return "{}" }
+    let detail = activity_data(text,now)
+    if detail == "" { return "{}" }
+    let data = "{"
+    data.push(std.json.encode(cfg.mid))
+    data.push(":{")
+    data.push(std.json.encode(name))
+    data.push(":")
+    data.push(detail)
+    data.push("}}")
+    data
+}

@@ -1,0 +1,55 @@
+system Agent Wayz
+request change When a dependency changes, redraw the essential roads while preserving the order of the work.
+request elapsed See active work move along the road and hold still when the agent waits.
+request lanes Simulate a fork and join with one or two agents before changing the plan.
+request zoom Keep the goal under my cursor as the map zooms in.
+input change = 3
+input elapsed = 45
+input lanes = 2
+input zoom = 2
+state xo.roads = 0
+state xo.percent = 0
+
+purpose accept Receive the number of dependencies in a three-stop chain. The optional shortcut is redundant.
+purpose roads Hide a direct road when another path already connects the same stops. Keep both prerequisites.
+purpose seek Select the last event at or before the chosen time.
+purpose progress Estimate progress from productive seconds. The model uses a linear approximation. Real progress tapers until an arrival.
+purpose schedule Two independent four-minute stops lead into one two-minute stop. Parallel work shortens the plan.
+purpose paint Present the new road count. Love computes drawing commands and the browser applies them to Canvas2D.
+purpose move Project the active crew onto their roads at the current playhead.
+purpose camera Project world coordinates onto the screen. The mock doubles scale around the center. The real engine preserves the cursor anchor.
+purpose preview Show the proposed duration in minutes.
+
+process Journal
+  mock accept on change
+    emit dependencies = value
+  mock seek on elapsed
+    emit active = value
+
+process RouteEngine
+  mock roads on dependencies
+    let redundant = value > 2
+    set xo.roads = value - redundant
+  mock progress on active
+    let third = value / 3
+    set xo.percent = 10 + third
+  mock schedule on lanes
+    let parallel = value > 1
+    let saved = 4 * parallel
+    emit duration = 10 - saved
+
+process Map
+  mock paint on xo.roads
+    emit visible = value
+  mock move on xo.percent
+    emit position = value
+  mock camera on zoom
+    emit scale = value * 2
+  mock preview on duration
+    emit minutes = value
+
+test change 3 -> visible 2
+test elapsed 45 -> position 25
+test lanes 2 -> minutes 6
+test lanes 1 -> minutes 10
+test zoom 2 -> scale 4

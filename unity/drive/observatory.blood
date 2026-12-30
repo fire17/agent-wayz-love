@@ -1,0 +1,61 @@
+namespace drive
+
+// Each numeric row carries a component id, call count and measured milliseconds.
+// Aggregate the same bounded window for all host targets without event content.
+@export("wayz_sample")
+pub fn sample(rows: [f64], mut totals: [f64]) -> u32 {
+    if rows.len % 3 != 0 || totals.len % 3 != 0 { return 0 }
+    for i in 0..totals.len { totals[i] = 0.0 }
+    for i in 0..(rows.len / 3) {
+        let cell = 3 * i
+        if rows[cell] < 0.0 || rows[cell] >= (totals.len / 3).to_f64() { return 0 }
+        let group = rows[cell].to_u64()
+        let count = rows[cell + 1]
+        let duration = rows[cell + 2]
+        if count < 0.0 || duration < 0.0 { return 0 }
+        totals[3 * group] += count
+        totals[3 * group + 1] += duration
+        if count > 0.0 { totals[3 * group + 2] += 1.0 }
+    }
+    1
+}
+
+test "only invoked exports count as active and malformed samples are rejected" {
+    let rows: [f64; 9] = [0.0, 1.0, 2.0, 0.0, 3.0, 4.0, 1.0, 0.0, 0.0]
+    let totals: [f64; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    assert sample(rows, mut totals) == 1
+    assert totals[0] == 4.0 && totals[1] == 6.0 && totals[2] == 2.0 && totals[5] == 0.0
+    rows[6] = 2.0
+    assert sample(rows, mut totals) == 0
+}
+
+// Consecutive calls to an export form one run. Preserve the order and
+// multiplicity of every observed call. Bounded storage, no allocation.
+@export("wayz_runs")
+pub fn runs(path: [u32], mut pairs: [u32]) -> u32 {
+    if path.len > pairs.len / 2 { return 0 }
+    let i = 0u64
+    for j in 0..path.len {
+        if i > 0 && pairs[i - 2] == path[j] {
+            pairs[i - 1] += 1
+        } else {
+            pairs[i] = path[j]
+            pairs[i + 1] = 1
+            i += 2
+        }
+    }
+    (i / 2).to_u32()
+}
+
+test "input traces keep separate returns to the same module" {
+    let events: [u32; 7] = [4, 4, 5, 1, 4, 4, 4]
+    let pairs: [u32; 14] = [0; 14]
+    let small: [u32; 4] = [9; 4]
+    assert runs(events, mut small) == 0
+    assert small[0] == 9
+    assert runs(events, mut pairs) == 4
+    assert pairs[0] == 4 && pairs[1] == 2
+    assert pairs[2] == 5 && pairs[3] == 1
+    assert pairs[4] == 1 && pairs[5] == 1
+    assert pairs[6] == 4 && pairs[7] == 3
+}

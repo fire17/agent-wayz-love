@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="UTF-8">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2317a34a'/><path d='M8 22c0-9 16-3 16-12' stroke='white' stroke-width='4' fill='none' stroke-linecap='round'/></svg>">
+<title>Agent Wayz × Love · Compare live</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#131826;color:#eef2fb;font:14px system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header,nav,.row,.status,footer,.feed{display:flex;align-items:center;gap:10px}header{padding:13px 16px;justify-content:space-between;border-bottom:1px solid #343d4e;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:19px;letter-spacing:-.7px;white-space:nowrap}h1 span{color:#ccafff}h2{font-size:14px;letter-spacing:-.15px}
+#state{display:inline-flex;gap:7px;align-items:center;font-weight:600;color:#aed0f9}
+#state:before{content:'';display:block;width:8px;height:8px;border-radius:20px;background:currentColor}
+#state.ok{color:#83e7bd}
+a,button{color:#dae3f8;border:1px solid #394157;border-radius:8px;background:#1c2435;text-decoration:none;cursor:pointer;font:inherit;font-weight:600;font-size:13px;white-space:nowrap;padding:8px 13px}
+a:hover,button:hover{border-color:#bfbcfa;color:white}button:disabled{opacity:.48;cursor:default}a.primary{background:#c5aeff;color:#141026}button[aria-pressed=true]{background:#a0e7d7;color:#141a29}
+#views{position:relative;min-height:0;display:grid;gap:10px;flex:1;grid-template-columns:1fr 1fr;padding:0 10px}article{display:flex;flex-direction:column;min-height:0;min-width:0}.frame{position:relative;overflow:hidden;border-radius:10px;flex:1;background:#1d2438;min-height:0}
+iframe{width:100%;height:100%;display:block;border:0;transform-origin:left top}
+.status{padding:10px 4px}.tag{font:600 11px ui-monospace,monospace;letter-spacing:.2px;color:#c3ccdd;border:1px solid #444f64;padding:3px 6px;border-radius:6px}
+article+article .tag{color:#c9aeff;border-color:#7662a3}
+label,.status output,footer{font-size:12px;color:#c1cbe2;font-variant-numeric:tabular-nums}.status output{margin-left:auto;text-align:right}
+footer{padding:12px 16px;justify-content:space-between}footer #note{font-size:12px;max-width:60%}#note.error{color:#ffc9ab}
+.feed{gap:5px;flex:1;overflow:hidden;margin-left:10px}.feed span{font-size:12px;white-space:nowrap;font-weight:500}.feed i{display:inline-block;vertical-align:middle; margin:0 5px 2px;width:8px;height:8px;border-radius:50%;background:#ac90ff}
+@media(max-width:1050px){header{gap:9px;padding:10px}.status .tag,.feed{display:none}nav{gap:5px}a,button{padding:7px 10px}#note{display:none}}
+@media(max-width:800px), (max-aspect-ratio:1/1){#views{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr;gap:0}button,a{padding:6px 8px;font-size:11px}nav{flex-wrap:wrap}.status{padding:7px}footer{padding:8px}.status h2{font-size:13px}h1{font-size:17px}.row{gap:6px}footer a{display:none}.status output{font-size:11px}header{gap:7px}}
+</style>
+<header><div class="row"><h1>Agent Wayz <span>× Love</span></h1></div>
+<div id="state" role="status">Connecting</div><div class="feed"></div>
+<nav><a href="/inspect" target="_blank" rel="noopener">Native Lens ↗</a><button id="freeze" disabled>Pause both</button><button id="back" disabled>−30 s</button><button id="live" disabled>Live</button><a class="primary" href="/" target="_blank" rel="noopener">Map ↗</a></nav></header>
+<main id="views"><article><div class="status"><h2>JavaScript</h2><span class="tag">Reference</span><output>Connecting…</output></div><div class="frame"><iframe src="/original/" title="Original Agent Wayz"></iframe></div></article>
+<article><div class="status"><h2>Love</h2><span class="tag">Wasm + host</span><output>Connecting…</output></div><div class="frame"><iframe src="/" title="Agent Wayz with Love"></iframe></div></article>
+<style>
+#views{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) clamp(320px,24vw,430px);grid-template-rows:minmax(0,1fr);gap:9px}
+#scope{min-height:0;overflow:auto;margin:10px 0 0;background:#101321;border:1px solid #333b55;border-radius:13px;font-size:13px;scrollbar-width:thin;scrollbar-color:#45536d transparent}
+#scope h2{font-size:16px;letter-spacing:-.35px}#scope .cap{font:600 10px ui-monospace,monospace;letter-spacing:1.2px;color:#95a2bc;text-transform:uppercase}
+#scope>div{padding:14px}#scope>div+div{border-top:1px solid #30364a}
+#scope .row{justify-content:space-between}#scope button{padding:6px 8px;font-size:12px;color:#d9e1f7;border-radius:7px;font-weight:550}
+#scope small{font-size:11px;color:#98a6bf;line-height:1.5}
+#scope #pause{color:#94edcd;border-color:#366657;background:#183530}
+#scope.frozen #pause{color:#f7e0ae;border-color:#735b33;background:#3d321f}
+#scope .reading{font:600 22px system-ui;letter-spacing:-.9px;color:#f3f6fd;font-variant-numeric:tabular-nums;display:block}
+#scope .trace{padding:12px;border-radius:9px;background:#1a2032;border:1px solid #333d57;display:grid;gap:6px}
+#scope .trace strong{font:600 14px system-ui;color:#fff}
+#scope #traceInfo{font-size:12px;color:#bfc9e2;line-height:1.5;overflow-wrap:anywhere;max-height:52px;overflow:auto}
+#scope .tiny{padding:3px;background:none;border:none;font-size:16px}
+#scope .chart{width:100%;aspect-ratio:5/1;position:relative;margin:6px 0 10px;border-radius:5px;overflow:hidden;background:#151a2a}
+#scope .chart canvas{width:100%;height:100%;display:block}
+#scope #scrub{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:crosshair}
+#scope .chart:focus-within{outline:2px solid #b7a6fd}
+#scope #modules{position:relative;display:grid;gap:4px;margin:9px 0}
+#scope .module{display:grid;grid-template-columns:12px minmax(0,1fr) auto 10px;align-items:center;position:relative;gap:9px;background:#191f31;border:1px solid #272e42;text-align:left;padding:9px 9px;isolation:isolate;overflow:hidden}
+#scope .module .weight{position:absolute;left:0;bottom:0;height:100%;background:var(--co);opacity:.075;z-index:-1}
+#scope .module em{font-size:11px;font-family:ui-monospace,monospace;font-style:normal;color:var(--co)}
+#scope .module.chosen{border-color:var(--co)}
+#scope .bulb{background:var(--co);border-radius:50%;width:9px;height:9px;box-shadow:0 0 11px color-mix(in srgb,var(--co) 45%,transparent)}
+#scope .quiet .bulb{background:transparent;border:1px solid #5f6b80;box-shadow:none}#scope .module.quiet em,#scope .quiet b{color:#98a6bf}
+#scope .funcs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+#scope .funcs button{font-family:ui-monospace,monospace;font-size:11px;padding:5px 8px}
+#scope .funcs .on{color:#e0ccff;background:#372957;border-color:#8066aa}
+#scope pre{border-radius:7px;background:#0a0e17;border:1px solid #373d4f;font:11px/1.6 ui-monospace,monospace;color:#c3cfe5;padding:10px;max-height:280px;overflow:auto;tab-size:2;margin:8px 0}
+#scope .tick{font-size:11px;font-family:ui-monospace,monospace;color:#afbed7}
+#scope label{cursor:pointer;display:flex;align-items:center;gap:5px}
+#scope input{accent-color:#beabff}
+#scope .heart{color:#daabfd;font-size:20px;margin-right:6px}
+#scope .stat{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-top:8px}
+#scope .stat>div{white-space:nowrap}#scope #file{overflow-wrap:anywhere;color:#b2bed7}
+#scope .head{margin-bottom:13px}
+#scope summary{cursor:pointer;color:#a5dacf;padding:5px 0}
+#scope .stat small{font-size:10px}
+@media(max-width:1279px){
+#views{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) clamp(255px,35vh,345px)}
+#scope{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr;margin:0}
+#scope>div+div{border-top:0;border-left:1px solid #30364a}
+#scope .module{padding:6px}#scope>div{padding:11px;min-width:0}#scope .head{margin-bottom:6px}
+#scope .reading{font-size:19px}#scope .trace{padding:7px}#scope .chart{aspect-ratio:5.5/1}
+}
+@media(max-width:805px){
+#scope{display:grid;grid-template-columns:1fr 1fr}#scope>div:last-child{grid-column:1/-1;border-left:none;border-top:1px solid #30364a}
+#scope .stat,.row{gap:4px}#scope .reading{font-size:17px}
+}
+@media(max-width:590px){
+#views{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr 32%;gap:3px}
+#scope{display:block}#scope>div{padding:12px}#scope>div+div{border-top:1px solid #30364a;border-left:none}
+#scope .reading{font-size:22px}#scope .chart{aspect-ratio:7/1}.status{padding:4px}
+#scope .trace{padding:9px}header{padding:7px 10px}footer{padding:4px 10px}
+}
+
+#scope #record.on{color:#ffe09e;border-color:#ae8048;background:#383020}
+#scope #trail{max-height:162px;overflow:auto;display:flex;gap:4px;flex-wrap:wrap}
+#scope #trail:empty{display:none}
+#scope #trail button{font:11px ui-monospace,monospace;border-left:3px solid var(--co);text-align:left}
+#scope #explore{width:100%;margin:10px 0;background:#292441;color:#d4c9ff}
+#scope #traceNote:empty{display:none}
+#tree-body{display:grid;gap:6px;font:12px/1.5 system-ui;overflow-wrap:anywhere}#tree-body div{display:flex;gap:4px;flex-wrap:wrap}#tree-body button{font:11px/1.5 ui-monospace,monospace;white-space:normal;padding:5px 7px;max-width:100%}#tree-body pre{white-space:pre-wrap;max-height:215px;overflow:auto;color:#b1ecdc;font-size:11px}#call-tree summary{cursor:pointer;font-size:13px;font-weight:600;padding-bottom:6px}
+</style>
+<aside id="scope" aria-label="Inside the running Love engine">
+<div>
+<div class="row head"><h2><span class="heart">♡</span>Inside Love</h2><button id="pause" disabled>Hold</button></div>
+<div class="row"><span class="cap" id="windowLabel">Waiting for Love</span><span class="tick" id="seq">—</span></div>
+<div class="stat">
+<div><b id="invokes" class="reading">—</b><small>Wasm calls</small></div>
+<div><b id="heap" class="reading">—</b><small>Wasm MiB¹</small></div>
+<div><b id="active" class="reading">—</b><small>Active groups</small></div>
+</div>
+<div class="chart"><canvas id="history" width="800" height="155" aria-hidden="true"></canvas><input id="scrub" type="range" aria-label="Inspect a past sample" min="0" max="1"></div>
+<div class="row"><small id="span">Click the chart to inspect</small><span id="when" class="tick"></span></div>
+</div>
+<div>
+<div class="row"><span class="cap">Engine activity</span><label><input type="checkbox" id="precise"> Time calls</label></div>
+<div id="modules"></div>
+<small id="units">Calls per sample. Click any stage.</small>
+</div>
+<div>
+<div class="trace"><div class="row"><button id="record" disabled>Trace next input</button><span id="where" class="tick">—</span></div><strong id="action">Waiting for an event</strong><div id="traceInfo"></div><small id="traceNote"></small><div id="trail"></div></div>
+<div class="row" style="margin-top:12px"><strong id="fn">Drawing</strong><small id="calls"></small></div>
+<div class="funcs" id="functions"></div>
+<details id="snippet"><summary>View Love source</summary><span class="tick" id="file"></span><pre id="code" dir="ltr"></pre></details>
+<details id="call-tree" hidden><summary>Compiler call graph</summary><small>Static links before inlining</small><div id="tree-body"></div></details><button id="explore" disabled>Show compiler links</button><details id="host"><summary>Host resources</summary><div class="trace"><span id="cpu">Collecting samples…</span><span id="peak"></span><small>Viewer server process only. CPU is a share of one core. Peak resident memory is since launch.</small><span id="p95"></span><small>95th percentile of the latest 120 drawn frames. Includes the browser host code, excludes compositor output.</small></div><a href="/measurements.html" target="_blank" rel="noopener">Counter overhead ↗</a></details><small>¹ Linear memory capacity. Browser paint and DOM work stay outside the Wasm call timer.</small>
+</div>
+</aside>
+</main>
+<footer><div class="row"><label for="lens">Scale</label><input id="lens" type="range" min="45" max="100" value="59" step="1"><output id="pct"></output></div>
+<label class="row" title="Send mouse wheel gestures on either canvas to both maps"><input type="checkbox" id="mirror" checked> Link zoom</label><div id="note">Same journal · Mean time per drawn frame includes host code.</div><a href="/" target="_blank" rel="noopener">Love full screen ↗</a></footer>
+<script>
+const one=id=>document.getElementById(id)
+const views=[...document.querySelectorAll('iframe')],outputs=document.querySelectorAll('.status output')
+function size(){
+ const scale=one('lens').value/100
+ for(const f of views){f.style.cssText='width:'+100/scale+'%;height:'+100/scale+'%;transform:scale('+scale+')'}
+ one('pct').textContent=Math.round(scale*100)+'%'
+}
+if(innerWidth<1080)one('lens').value=46;one('lens').oninput=size;size()
+const sides=()=>views.map(f=>f.contentWindow?.frames[0]?.driveFeed)
+let pinned=true,previous=''
+function refresh(){
+ const feed=sides().map(x=>x?.read())
+ if(!feed.every(Boolean))return
+ for(const id of ['live','back','freeze'])one(id).disabled=false
+ feed.forEach(({n,mean,fps,active},i)=>outputs[i].textContent='#'+n+' · '+(fps===null?'Sampling':fps+' fps · '+mean+' ms'))
+ const [a,b]=feed,aligned=a.n===b.n&&a.map===b.map
+ one('state').className=aligned?'ok':''
+ one('state').textContent=!aligned?'Catching up':a.live!==b.live?'Mixed playback':a.live?'Live · '+a.stops+' stops':'Replay · '+a.stops+' stops'
+ if(previous!==a.active.join()){
+   previous=a.active.join()
+   document.querySelector('.feed').replaceChildren(...a.active.map(name=>{
+    const el=document.createElement('span')
+    el.append(document.createElement('i'),document.createTextNode(name))
+    return el
+   }))
+ }
+}
+function seek(seconds){
+ const both=sides(),start=Math.min(...both.map(x=>x.read().t))
+ for(const w of both)w.navigate(seconds==null?null:Math.max(0,start+seconds))
+ refresh()
+}
+one('back').onclick=()=>seek(-30)
+one('freeze').onclick=()=>seek(0)
+one('live').onclick=()=>seek(null)
+setInterval(refresh,500)
+{
+const groupNames=['Journal','Input & gestures','Route planner','Replay & clock','Camera','Drawing']
+const hues=['#75bcf7','#ffd67f','#c3a8ff','#6ddbc0','#ff97b1','#a3d3fb']
+const scope=one('scope'),slider=one('scrub'),chart=one('history'),code=one('code')
+let probe=null,windowed=[],held=null,epoch=0,index=0,focus=5,symbol='wayz_markers',chosen='',trigger='',detail='',lastN=0,raw=null
+function put(key,value){const e=one(key);if(e.textContent!==value)e.textContent=value}
+const list=groupNames.map((title,i)=>{
+ const btn=document.createElement('button')
+ btn.className='module'
+ btn.innerHTML='<span class="weight"></span><i class="bulb"></i><b>'+title+'</b><em>—</em><span>›</span>'
+ btn.style.setProperty('--co',hues[i])
+ btn.onclick=()=>{focus=i;symbol='';chosen='';refreshScope();one('functions').scrollIntoView({block:'nearest'})}
+ one('modules').append(btn)
+ return btn
+})
+function freeze(at){
+ if(!windowed.length)return
+ if(!held)held=windowed.slice()
+ index=Math.min(held.length-1,Math.max(at,0))
+ scope.classList.add('frozen')
+ put('pause','Resume')
+ refreshScope()
+}
+function resume(){
+ held=null;scope.classList.remove('frozen');put('pause','Hold')
+ refreshScope()
+}
+one('pause').onclick=()=>held?resume():freeze(windowed.length-1)
+slider.oninput=()=>freeze(Number(slider.value))
+slider.onpointerdown=()=>{if(!held)freeze(windowed.length-1)}
+one('precise').onchange=e=>{probe?.precision(e.target.checked);resume()}
+function compact(x){return x>9999?(x/1000).toFixed(1)+'k':x.toLocaleString('en-US')}
+// Static dependency links come from this exact compiler build. The counters
+// in the panel above are independent, observed Wasm boundary calls.
+function callTree(ref){
+ const graph=probe.graph||[],spot=one('call-tree'),body=one('tree-body')
+ const root=ref?.unit
+ spot.hidden=!graph[root]
+ if(!graph[root])return
+ function visit(i){
+  const u=graph[i]
+  body.replaceChildren()
+  const make=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el}
+  const button=(label,id)=>{const el=make('button',label);el.onclick=()=>visit(id);return el}
+  if(i!==root)body.append(button('↖ '+graph[root].name,root))
+  body.append(make('strong',u.name),make('small',u.file+' · L'+u.line))
+  const incoming=graph.flatMap((row,k)=>row.calls.includes(i)?[k]:[])
+  for(const [title,links] of [['Called by',incoming],['Calls',[...new Set(u.calls)]]]){
+   body.append(make('small',title+' · '+links.length))
+   const box=make('div','')
+   for(const id of links)box.append(button(graph[id].name.split('.').at(-1),id))
+   body.append(box)
+  }
+  if(u.code)body.append(make('pre',u.code))
+ }
+ visit(root)
+}
+
+function refreshScope(){
+ const snapshots=held||windowed,idx=held?index:windowed.length-1,row=snapshots[idx]
+ if(!row)return
+ const {calls,totals,ms,timed}=row
+ slider.max=snapshots.length-1;slider.value=idx
+ const count=totals.reduce((s,n,i)=>s+(i%3===0?n:0),0)
+ const sum=totals.reduce((s,n,i)=>s+(i%3===1?n:0),0)
+ const groups=totals.filter((n,i)=>i%3===0&&n>0).length
+ put('windowLabel',(held?'Held':'Live')+' · '+Math.round(ms)+' ms')
+ put('seq','#'+row.event)
+ put('invokes',compact(count));put('heap',(row.bytes/1048576).toFixed(1))
+ put('active',groups+'/6');put('when',row.time)
+ put('span',held?'Sample '+(idx+1)+' / '+snapshots.length:'Last '+Math.ceil((snapshots.at(-1).at-snapshots[0].start)/1000)+'s · drag to inspect')
+ put('units',timed?'Measured '+sum.toFixed(2)+' ms in Wasm calls. Timing adds overhead.':'Calls in this sample · select a stage')
+ const g=chart.getContext('2d'),w=chart.width,h=chart.height,dx=w/Math.max(1,snapshots.length)
+ g.clearRect(0,0,w,h)
+ const peak=Math.max(1,...snapshots.map(r=>r.totals.reduce((s,n,i)=>s+(i%3===0?n:0),0)))
+ for(const [x,r] of snapshots.entries()){
+  let y=h
+  for(let j=0;j<6;j++){
+   const a=r.totals[3*j]
+   if(!a)continue
+   const height=(h-6)*a/peak
+   g.fillStyle=hues[j];g.fillRect(x*dx,y-height,Math.max(1,dx-2),Math.max(2,height));y-=height
+  }
+  if(r.input){g.fillStyle='#ffd88a';g.fillRect(x*dx,0,Math.min(dx,12),6)}
+ }
+ g.fillStyle='#fff';g.fillRect(Math.min(w-4,(idx+.5)*dx),0,4,h)
+ for(const [i,button] of list.entries()){
+  const n=totals[3*i],dur=totals[3*i+1]
+  button.classList.toggle('quiet',n===0);button.classList.toggle('chosen',i===focus)
+  button.setAttribute('aria-pressed',String(i===focus))
+  button.querySelector('em').textContent=n?(timed?(dur?dur.toFixed(2):'<0.1')+' ms':compact(n)):'Idle'
+  button.firstElementChild.style.width=100*(timed?dur/Math.max(sum,.0001):n/Math.max(count,1))+'%'
+ }
+ put('action',row.trigger);put('traceInfo',row.detail||'Waiting for input')
+ put('where',row.world+' · '+row.view+'%')
+ put('fn',groupNames[focus])
+ const ids=probe.names.map((s,i)=>i).filter(i=>calls[i*3]===focus)
+ if(!ids.some(i=>probe.names[i]===symbol))symbol=probe.names[ids.find(i=>calls[3*i+1]>0)??ids[0]]
+ if(chosen!==symbol){
+  chosen=symbol
+  put('explore','Show compiler links')
+  const buttons=ids.map(i=>{
+   const el=document.createElement('button'),name=probe.names[i]
+   el.textContent=name.slice(5).replaceAll('_',' ');el.className=symbol===name?'on':''
+   el.onclick=()=>{symbol=name;one('snippet').open=true;refreshScope();one('snippet').scrollIntoView({block:'nearest'})}
+   return el
+  })
+  one('functions').replaceChildren(...buttons)
+  const ref=probe.source[symbol]
+  put('file',ref?ref.file+' · L'+ref.line:'No source available')
+  code.textContent=ref?.code||''
+  callTree(ref)
+ }
+ const i=probe.names.indexOf(symbol)
+ put('calls',compact(calls[i*3+1]||0)+' calls')
+}
+let waiting=false
+let prev=null,busy=false,scheduled=0
+async function resources(){
+ clearTimeout(scheduled)
+ if(document.hidden||!one('host').open||busy){prev=null;return}
+ busy=true
+ try{
+  const ms=sides().map(x=>x?.tail?.()?.toFixed(1)??'—')
+  put('p95','Frame p95 · Original '+ms[0]+' / Love '+ms[1]+' ms')
+  const now=await (await fetch('/host-metrics',{cache:'no-store',signal:AbortSignal.timeout(4000)})).json()
+  if(!Number.isFinite(now.cpu))put('cpu','CPU unavailable')
+  else if(prev&&Number.isFinite(prev.cpu)&&prev.at<now.at)put('cpu','CPU · '+(100*(now.cpu-prev.cpu)/(now.at-prev.at)).toFixed(1)+'% of one core')
+  prev=now
+  put('peak',now.peakMiB?'Peak RSS · '+now.peakMiB.toFixed(1)+' MiB':'Peak RSS unavailable')
+ }catch{put('cpu','Server metrics unavailable');prev=null}
+ finally{
+  busy=false
+  if(one('host').open&&!document.hidden)scheduled=setTimeout(resources,1200)
+ }
+}
+one('host').ontoggle=resources
+document.addEventListener('visibilitychange',resources)
+window.syncZoom=(sender,e)=>{
+ if(!one('mirror').checked)return
+ const i=views.findIndex(v=>v.contentWindow===sender.parent)
+ if(i<0)return
+ const dest=views[1-i].contentWindow.frames[0]
+ const surface=dest?.document.getElementById('map')
+ if(!surface)return
+ surface.dispatchEvent(new dest.WheelEvent('wheel',{cancelable:true,bubbles:true,clientX:e.clientX*dest.innerWidth/sender.innerWidth,clientY:e.clientY*dest.innerHeight/sender.innerHeight,deltaX:e.deltaX,deltaY:e.deltaY,deltaMode:e.deltaMode,ctrlKey:e.ctrlKey}))
+}
+one('record').onclick=()=>{
+ waiting=!waiting
+ probe.arm(waiting)
+ one('record').classList.toggle('on',waiting)
+ put('record',waiting?'Cancel trace':'Trace next input')
+ put('traceNote',waiting?'Zoom, click or press a key on the Love map.':'')
+ one('trail').replaceChildren()
+}
+function trail(c){
+ waiting=false
+ one('record').classList.remove('on');put('record','Trace next input')
+ const nodes=c.seq.slice(0,120).map(({id,count},i)=>{
+  const b=document.createElement('button'),name=probe.names[id]
+  b.style.setProperty('--co',hues[probe.sampleGroups[id]])
+  b.textContent=(i+1)+' '+name.slice(5).replaceAll('_',' ')+(count>1?' ×'+count:'')
+  b.onclick=()=>{focus=probe.sampleGroups[id];symbol=name;chosen='';refreshScope();one('snippet').open=true;one('snippet').scrollIntoView({block:'nearest'})}
+  return b
+ })
+ put('traceNote',c.kind+' · '+c.total.toLocaleString()+' calls over '+c.ms.toFixed(1)+' ms · '+(c.seq.length>120||c.dropped?'First '+nodes.length+' groups':'In order')+' through two animation callbacks. Includes concurrent work.')
+ one('trail').replaceChildren(...nodes)
+}
+one('explore').onclick=()=>{
+ one('call-tree').open=true
+ one('call-tree').scrollIntoView({block:'nearest'})
+}
+function pollLove(){
+ const t=views[1].contentWindow?.frames[0]?.loveTelemetry
+ if(!t||!views[1].contentWindow?.frames[0]?.driveFeed||document.hidden)return
+ if(t!==probe){
+  probe=t;windowed=[];waiting=false;trigger='';detail=''
+  one('trail').replaceChildren();put('traceNote','');one('record').classList.remove('on');put('record','Trace next input')
+  one('record').disabled=!t.arm;one('explore').disabled=!t.graph?.length;held=null;chosen='';lastN=0
+  t.precision(one('precise').checked);one('pause').disabled=false
+  scope.classList.remove('frozen');put('pause','Hold')
+ }
+ const row=t.sample()
+ if(!row)return
+ t.sampleGroups??=t.names.map((_,i)=>row.calls[i*3])
+ const c=t.take?.()
+ if(c)trail(c)
+ if(row.input||lastN!==row.event||!trigger){
+  const key=row.input||(lastN?'Journal update':'Map attached')
+  trigger=key+' · #'+row.event
+  const components=[...new Set(row.operations.map(name=>groupNames[row.calls[t.names.indexOf(name)*3]]))]
+  detail=components.length?'Same sample · '+components.join(' → '):'No Love call in this sample'
+ }
+ row.trigger=trigger;row.detail=detail;lastN=row.event
+ windowed.push(row);if(windowed.length>120)windowed.shift()
+ if(!held)refreshScope()
+}
+setInterval(pollLove,400)
+}
+</script>
+</html>

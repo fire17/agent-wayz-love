@@ -1,0 +1,108 @@
+namespace drive
+
+// Category numbers index the display vocabulary in the browser adapter.
+priv fn lane_kind(op: u32) -> u32 {
+    if op == 1 || op == 2 { return 1 }
+    if op >= 4 && op <= 8 { return op - 2 }
+    if op >= 29 && op <= 32 { return op - 22 }
+    if op == 24 || op == 22 || op == 9 || op == 33 || op == 19 { return 11 }
+    if op == 3 || (op >= 34 && op <= 36) { return 12 }
+    if op >= 15 && op <= 18 { return 13 }
+    if (op >= 10 && op <= 14) || op == 20 { return 14 }
+    15
+}
+
+/// Project an ordered journal into timeline annotations and per-stop spans.
+/// Input stride 8 is opcode, timestamp, stop, owner, flags, three spare words.
+/// Output stride 8 is lane, elapsed seconds, scope, reached, effects, cycle
+/// start, closed interval row, interval kind. Use five scratch words per stop.
+@export("wayz_tracks")
+pub fn tracks(mut data: [f64], mut scratch: [f64], base: f64) -> u32 {
+    if data.len % 8 != 0 || scratch.len % 5 != 0 { return 0 }
+    for i in 0..scratch.len { scratch[i] = 0.0 }
+    let scope = 0.0f64
+    let done = 0.0f64
+    let time = 0.0f64
+    let last = 0u32
+    for i in 0..data.len / 8 {
+        let p = 8 * i
+        let op = data[p].to_u32()
+        let lane = lane_kind(op)
+        let flags = data[p + 4].to_u32()
+        if (flags & 1) != 0 && last == 12 {
+            data[p] = 0.0
+            continue
+        }
+        let idx = data[p + 2]
+        if !(idx >= 0.0 && idx < (scratch.len / 5).to_f64()) { return 0 }
+        let k = idx.to_u64() * 5
+        let agent = data[p + 3]
+        let before = scope
+        let reached = done
+        let effects = 0u32
+        time = std.f64.max(time, data[p + 1] - base)
+        // Effects: progress, agent point, title, redirected author, revision,
+        // interval end, interval start, measured cycle, tool on agent track.
+        if op == 23 || op == 24 { effects = effects | 4 }
+        if lane == 14 {
+            effects = effects | 8
+            if op == 10 || op == 11 { effects = effects | 2 }
+        }
+        if (flags & 2) != 0 && (op == 7 || op == 21) { effects = effects | 16 }
+        if lane >= 7 && lane <= 9 { effects = effects | 256 }
+        if op == 23 && scratch[k] == 0.0 {
+            scratch[k] = 1.0
+            scope += 1.0
+        } else if op == 22 && scratch[k] != 0.0 {
+            scratch[k] = 0.0
+            scope -= 1.0
+        }
+        if op == 7 {
+            if scratch[k] != 0.0 && scratch[k + 1] == 0.0 {
+                done += 1.0
+                scratch[k + 1] = 1.0
+            }
+        } else if (op >= 4 && op <= 9) || op == 22 {
+            if scratch[k + 1] != 0.0 {
+                done -= 1.0
+                scratch[k + 1] = 0.0
+            }
+        }
+        if last == 0 || before != scope || reached != done { effects = effects | 1 }
+        last = lane
+        data[p] = lane.to_f64()
+        data[p + 1] = time
+        data[p + 2] = scope
+        data[p + 3] = done
+        if (flags & 4) != 0 && ((op >= 4 && op <= 9) || op == 22) {
+            let finishes = op == 7 || op == 9 || op == 22
+            if op != 22 { effects = effects | 2 }
+            if finishes {
+                if op == 7 && scratch[k + 2] != 0.0 {
+                    data[p + 5] = data[(scratch[k + 2].to_u64() - 1) * 8 + 1]
+                    effects = effects | 128
+                }
+                scratch[k + 2] = 0.0
+            } else if scratch[k + 2] == 0.0 {
+                scratch[k + 2] = (i + 1).to_f64()
+            }
+            let prior = scratch[k + 3].to_u64()
+            let duplicate = op == 5 && prior > 0 && data[(prior - 1) * 8 + 7] == 1.0 && scratch[k + 4] == agent
+            if !duplicate {
+                if prior > 0 {
+                    effects = effects | 32
+                    data[p + 6] = prior.to_f64()
+                    scratch[k + 3] = 0.0
+                }
+                if !finishes {
+                    effects = effects | 64
+                    scratch[k + 3] = (i + 1).to_f64()
+                    scratch[k + 4] = agent
+                    data[p + 7] = if op == 6 { 2.0 } else if op == 8 { 3.0 } else { 1.0 }
+                }
+            }
+        }
+        data[p + 4] = effects.to_f64()
+    }
+    1
+}

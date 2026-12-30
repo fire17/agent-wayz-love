@@ -1,0 +1,125 @@
+namespace drive
+
+// Browser Math.hypot normalizes before squaring. The operation order matters
+// when two overlapping markers are equidistant but use different coordinates.
+priv fn pointer_distance(x: f64, y: f64) -> f64 {
+    let scale = std.f64.max(std.f64.abs(x), std.f64.abs(y))
+    if scale == 0.0 { return 0.0 }
+    let a = x / scale
+    let b = y / scale
+    scale * std.f64.sqrt(a * a + b * b)
+}
+
+/// Pick from one homogeneous list in world units. Preserve drawing order and
+/// exact strict/inclusive edge rules used by each map surface. Return index+1.
+/// Mode 0 marks, 1 street stops, 2 nest stops, 3 drivers, 4 timeline cells.
+@export("wayz_pick")
+pub fn pick(rows: [f64], mode: u32, x: f64, y: f64, scale: f64) -> u32 {
+    if rows.len % 6 != 0 || scale <= 0.0 { return 0 }
+    if mode == 4 {
+        let n = rows.len / 6
+        for i in 0..n {
+            let p = (n - i - 1) * 6
+            if x >= rows[p] && x <= rows[p + 2] && y >= rows[p + 1] && y <= rows[p + 1] + rows[p + 3] {
+                return (n - i).to_u32()
+            }
+        }
+        return 0
+    }
+    let radius = 26.0 / scale
+    let width = std.f64.max(if mode == 2 { 78.0 } else { 30.0 }, radius)
+    let height = std.f64.max(if mode == 2 { 38.0 } else { 30.0 }, radius)
+    let best = 0u32
+    let near = 1.0f64
+    for i in 0..rows.len / 6 {
+        let p = 6 * i
+        let dx = rows[p] - x
+        let dy = rows[p + 1] - y
+        if mode == 0 {
+            if pointer_distance(dx, dy) < rows[p + 2] { return i.to_u32() + 1 }
+            continue
+        }
+        let d = 0.0f64
+        if mode == 3 {
+            if rows[p + 5] != 0.0 {
+                let u = std.f64.abs(dx) / rows[p + 3]
+                let v = std.f64.abs(dy) / rows[p + 4]
+                let edge: f64 = if rows[p + 5] == 2.0 { 0.0 } else { 0.7 }
+                d = std.f64.max(std.f64.max(u, v), edge)
+            } else {
+                d = pointer_distance(dx, dy) / std.f64.max(rows[p + 2], 20.0 / scale)
+            }
+        } else {
+            if !(rows[p + 2] > 0.5) { continue }
+            d = pointer_distance(dx / width, dy / height)
+        }
+        if d < near {
+            best = i.to_u32() + 1
+            near = d
+        }
+    }
+    best
+}
+
+/// Secondary canvas gestures for non-board modes. The first two fields are
+/// cumulative drag and zoom factor. Fields 2..4 carry pan delta or zoom anchor.
+@export("wayz_canvas_move")
+pub fn canvas_move(mut out: [f64], fingers: u32, moved: f64, x: f64, y: f64, a: f64, b: f64, u: f64, v: f64) -> u32 {
+    if out.len != 4 { return 0 }
+    if fingers == 2 {
+        out[0] = 99.0
+        let initial = pointer_distance(a - u, b - v)
+        out[1] = pointer_distance(x - u, y - v) / std.f64.max(1.0, initial)
+        out[2] = (x + u) / 2.0
+        out[3] = (y + v) / 2.0
+        return 2
+    }
+    out[2] = x - a
+    out[3] = y - b
+    out[0] = moved + (std.f64.abs(out[2]) + std.f64.abs(out[3]))
+    if out[0] > 5.0 { 1 } else { 0 }
+}
+
+@export("wayz_canvas_up")
+pub fn canvas_up(flags: u32, moved: f64) -> u32 {
+    if !(moved <= 5.0) || (flags & 1) == 0 { return 0 }
+    if (flags & 2) != 0 { 1 } else if (flags & 4) != 0 { 2 } else { 3 }
+}
+
+/// Keyboard dispatch after the host resolves document focus. The input flags
+/// encode modifier keys, active widgets, dock focus and the escape stack.
+@export("wayz_shortcut")
+pub fn shortcut(key: u32, flags: u32, timeline: u32) -> u32 {
+    if key == 0 || (flags & 1) != 0 { return 0 }
+    if timeline == 0 {
+        if key == 1 && (flags & 2) == 0 { return 1 }
+        if key >= 2 && key <= 4 && (flags & 4) == 0 { return key }
+        if key == 5 && (flags & 12) == 0 { return 5 }
+        if key == 6 || key == 7 { return key }
+        return 0
+    }
+    if (flags & 12) != 0 { return 0 }
+    if key == 6 {
+        if (flags & 16) != 0 { return 13 }
+        if (flags & 32) != 0 { return 14 }
+        if (flags & 64) != 0 { return 15 }
+        return 0
+    }
+    if key == 1 { return if (flags & 2) != 0 { 0 } else { 1 } }
+    if key == 12 { return if (flags & 128) != 0 { 0 } else { 12 } }
+    if (key >= 8 && key <= 11) || (key >= 16 && key <= 18) { key } else { 0 }
+}
+
+/// Discover the next event relative to a selected marker or a time. Chronology
+/// alone cannot disambiguate two events at an identical timestamp.
+@export("wayz_neighbor")
+pub fn neighbor(rows: [f64], t: f64, marker: f64, chosen: f64, direction: f64) -> u32 {
+    let count = rows.len / 2
+    let use_marker = std.f64.abs(marker - t) < 0.000001
+    for i in 0..count {
+        let j = if direction > 0.0 { i } else { count - 1 - i }
+        let next = if use_marker { (rows[j * 2 + 1] - chosen) * direction > 0.0 } else { (rows[2 * j] - t) * direction > 0.0000001 }
+        if next { return j.to_u32() + 1 }
+    }
+    0
+}

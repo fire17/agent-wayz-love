@@ -1,0 +1,24 @@
+namespace host
+
+test "The host requires an absolute local root on this target" {
+    assert !local_root("")
+    assert !local_root("profiles")
+    assert !local_root("C:relative")
+    if std.os.target() is .Windows {
+        assert local_root("C:\\Agent Wayz\\site")
+        assert local_root("d:/Agent Wayz/board")
+        assert !local_root("\\drive-relative")
+        assert !local_root("\\\\server\\share")
+    } else {
+        assert local_root("/tmp/Agent Wayz")
+        assert !local_root("C:\\Agent Wayz\\site")
+    }
+}
+
+test "HTTP asset names never inherit drive or backslash syntax" {
+    assert valid_path("/fonts/atlas-1.woff2")
+    assert !valid_path("/C:/site")
+    assert !valid_path("/folder\\asset.css")
+    assert !valid_path("/../asset.css")
+    assert !valid_path("/folder//asset.css")
+}

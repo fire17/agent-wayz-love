@@ -1,0 +1,101 @@
+namespace drive
+
+test "street polylines have fixed endpoints and monotone cumulative distances" {
+    let line: [f64; 87] = [0.0; 87]
+    let n = street_geometry(mut line, 12.0, -20.0, 600.0, 420.0, 0.0)
+    assert n == 24
+    assert line[0] == 12.0 && line[1] == -20.0 && line[2] == 0.0
+    assert line[69] == 600.0 && line[70] == 420.0
+    for j in 1..24 { assert line[3 * j + 2] >= line[3 * j - 1] }
+    assert street_geometry(mut line, 10.0, 10.0, 460.0, 70.0, -40.0) == 29
+    assert line[84] == 460.0 && line[85] == 70.0
+}
+
+test "place a label above the marker if another label occupies the lower slot" {
+    let items: [f64; 12] = [5.0, 10.0, 3.0, 10.0, 20.0, 8.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let rects: [f64; 12] = [0.0,0.0,0.0,0.0,-5.0,18.0,15.0,32.0,0.0,0.0,0.0,0.0]
+    assert settle_labels(mut items, mut rects) == 1
+    assert items[10] == -1.0 && items[8] == -1.5 && rects[11] == 2.5
+    let short: [f64; 4] = [0.0; 4]
+    assert settle_labels(mut items, mut short) == 0
+}
+
+test "selected destination and closed street emit valid command spans" {
+    let point: [f64; 12] = [42.0, 80.0, 1.0, 0.9, 1.0, 1.0, 0.8, 0.5, 1.0, 1.0, 1.0, 0.0]
+    let ink_out: [f64; 96] = [0.0; 96]
+    let after = markers(point, mut ink_out, 1.4, 1, 0)
+    assert after > 80 && after <= 97
+    assert ink_out[0] == 1.0 && ink_out[1] == 0.9
+    let edge: [f64; 9] = [0.0,1.0,1.0,0.8,1.0,1.0,48.0,60.0,0.0]
+    let paths: [f64; 116] = [0.0; 116]
+    let end = paint_roads(edge, mut paths, 0.3, 1, 1)
+    assert end > 100 && end <= 117
+    assert paths[0] == 15.0 && paths[end.to_u64() - 2] == 12.0
+    assert paint_roads(edge, mut ink_out, 0.3, 1, 1) == 0
+}
+
+test "tile clip and paint flip to the left of the town" {
+    let paths: [f64; 72] = [0.0; 72]
+    let length = town_tiles(mut paths, -1800.0, 0.0, 100.0, 500.0, 0.7)
+    assert length == 71
+    assert paths[0] == 11.0 && paths[11] == -1.0 && paths[46] == 1.0
+}
+
+test "deterministic town has five complete paths" {
+    let data: [f64; 4] = [0.0; 4]
+    assert town(mut data) == 0
+    let buffer = Vec.filled(65536, 0.0f64)
+    let end = town(mut buffer[0..65536])
+    assert end > 10000 && end < 65536
+    assert buffer[0] == 1.0 && buffer[end.to_u64() - 1] == 300.0
+}
+
+test "complete chamber, blocked tunnel and visible ground use bounded spans" {
+    let point: [f64; 12] = [60.0, 12.0, 1.0, 1.0, 3.0, 0.2, 1.0, 1.0, 1.0, 1.0, 1.0, 42.0]
+    let edge: [f64; 9] = [0.0,1.0,1.0,0.5,1.0,1.0,48.0,70.0,100.0]
+    let cave: [f64; 256] = [0.0; 256]
+    let end = nest_rooms(point, mut cave, 1.0, 2.0, 0)
+    assert end > 200 && end <= 257
+    assert nest_rooms(point, mut cave, 1.0, 2.0, 1) == 63
+    assert nest_roads(edge, mut cave, 0) == 100
+    assert nest_roads(edge, mut cave, 1) == 7
+    assert nest_ground(mut cave, -500.0, 900.0, 1350.0) == 0
+    let ground = Vec.filled(5400, 0.0f64)
+    let n = nest_ground(mut ground[0..5400], -1400.0, 3200.0, 2000.0)
+    assert n > 4100 && n <= 5401
+}
+
+test "time grid zoom, clock, live rail and destination use bounded spans" {
+    let rail: [f64; 9] = [1.0,1.0,1.0,0.5,1.0,1.0,84.0,0.0,0.0]
+    let point: [f64; 12] = [60.0, 12.0, 1.0, 1.0, 3.0, 0.2, 1.0, 1.0, 1.0, 1.0, 1.0, 84.0]
+    let draw: [f64; 96] = [0.0; 96]
+    assert paint_lines(rail, mut draw) == 38
+    assert draw[35] == 47.0 && draw[36] == 4.0
+    let end = line_stops(point, mut draw, 1.1)
+    assert end > 50 && end <= 97
+    let grid = Vec.filled(1280, 0.0f64)
+    assert time_grid(mut grid[0..1280], 1.0, 2.0, 0.0, 1000.0, -20.0, 50.0, 10.0, 4.0, 0) == 1201
+    assert time_grid(mut grid[0..1280], 0.1, 2.0, 0.0, 1000.0, -20.0, 50.0, 10.0, 4.0, 0) == 301
+    assert time_grid(mut grid[0..1280], 0.2, 2.0, 0.0, 1000.0, -20.0, 50.0, 10.0, 4.0, 1) == 11
+    assert grid[2] == 8.0 && grid[3] == -20.0
+}
+
+test "rail and tunnel paths keep distance, endpoints and interior trace indices" {
+    let coordinates: [f64; 105] = [0.0; 105]
+    assert line_track(mut coordinates, 10.0, 50.0, 210.0, 51.0, 0.0) == 2
+    assert line_track(mut coordinates, 10.0, 50.0, 210.0, 80.0, -20.0) == 35
+    assert coordinates[102] == 210.0 && coordinates[103] == 80.0
+    assert nest_tunnel(mut coordinates, 10.0, 50.0, 210.0, 80.0, -20.0, 32) == 31
+    assert coordinates[90] == 210.0 && coordinates[91] == 80.0
+    assert nest_root(mut coordinates, 100.0, 90.0, 180.0) == 17
+    assert coordinates[48] == 90.0 && coordinates[49] == 160.0
+    let route: [f64; 12] = [0.0,0.0,0.0,10.0,0.0,0.0,10.0,0.0,0.0,10.0,10.0,0.0]
+    assert measure_route(mut route) == 4
+    assert route[5] == 10.0 && route[8] == 10.0 && route[11] == 20.0
+    let part: [f64; 10] = [0.0; 10]
+    assert route_interval(route, mut part, 0.25, 0.75, 0) == 1
+    assert part[0] == 5.0 && part[1] == 0.0 && part[4] == 10.0 && part[5] == 5.0
+    assert part[8] == 1.0 && part[9] == 3.0
+    assert route_interval(route, mut part, 0.5, 1.5, 0) == 1
+    assert part[8] == 3.0 && part[9] == 3.0
+}

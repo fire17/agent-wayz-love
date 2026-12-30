@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head><script src="/mirror.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Wayz</title>
+<script>document.documentElement.classList.add('wayz-loading')</script>
+<style>
+  html.wayz-loading{background:#eff3f8}
+  html.wayz-loading body{opacity:0;pointer-events:none}
+  html.wayz-loading::after{content:"Opening Agent Wayz…";position:fixed;inset:0;display:grid;place-items:center;
+    color:#47567b;font:500 15px Rubik,sans-serif;animation:wayz-wait .15s .7s backwards}
+  html.wayz-delayed::after{content:"Connecting to Agent Wayz…"}
+  @keyframes wayz-wait{from{opacity:0}}
+</style>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2317a34a'/><path d='M8 22c0-9 16-3 16-12' stroke='white' stroke-width='4' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="page.css">
+<link rel="stylesheet" href="history.css">
+<link rel="stylesheet" href="minds.css">
+<link rel="stylesheet" href="costs.css">
+<link rel="stylesheet" href="pace.css">
+<link rel="stylesheet" href="pick.css">
+<link rel="stylesheet" href="menu.css">
+<link rel="stylesheet" href="landmarks.css">
+<link rel="stylesheet" href="timeline.css">
+<link rel="stylesheet" href="route.css">
+<link rel="stylesheet" href="director.css">
+<link rel="stylesheet" href="shared-routes.css">
+<link rel="stylesheet" href="layers.css">
+<link rel="stylesheet" href="road-guide.css">
+<link rel="stylesheet" href="label-views.css">
+<link rel="stylesheet" href="navigation.css">
+<link rel="stylesheet" href="/unity.css">
+</head>
+<body data-world="streets">
+<canvas id="map" tabindex="0" aria-label="The map. Drag to move, scroll to zoom, click a waypoint to see where it came from, Shift and click to choose several"></canvas>
+<canvas id="over" aria-hidden="true"></canvas>
+<div id="harness-status" role="status" aria-atomic="true" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
+
+<section id="words" aria-label="What was said">
+  <nav id="examples" aria-label="Examples"></nav>
+  <div id="which" hidden><label for="maps">Map</label><select id="maps" aria-label="Which map"></select><button id="route-picker" hidden>Routes</button></div>
+  <div id="map-tools">
+    <button id="activity" hidden>Conversation</button>
+    <button id="landmark-key" aria-haspopup="dialog" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4q4-3 8 0t7 0v11q-3 3-7 0t-8 0"/></svg>Landmarks <b id="landmark-count"></b></button>
+  </div>
+  <nav id="route-switch" aria-label="Project navigation" hidden>
+    <button id="show-route">Route</button><button id="show-requests">Requests</button>
+    <button id="show-pending" hidden></button>
+    <button id="show-whole">Whole map</button>
+    <a id="project-home" target="_top" hidden>Project ↗</a>
+  </nav>
+  <div id="route-steps" hidden></div>
+  <div id="talk"></div>
+  <section id="asks" hidden aria-label="Questions for you"></section>
+  <div id="crew" hidden aria-label="Who is doing what"></div>
+  <footer id="legend"></footer>
+  <div id="voice" hidden><div class="line"><b class="meter"><i></i></b><span role="status"></span><button type="button" aria-label="Stop"><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button></div><div class="said"></div></div>
+  <div id="news" role="status" hidden></div>
+  <form id="mine" hidden>
+    <textarea id="say" rows="2" dir="auto" placeholder="Add a local task for Ada" aria-label="Your own request"></textarea>
+    <div><button type="submit" id="send">Add task</button><button type="button" id="dictate" class="ear" aria-label="Dictate"></button><button type="button" id="talkto" class="ear" aria-label="Talk with Agent Wayz"></button><button type="button" id="fresh" hidden>New map</button></div>
+    <span id="status" role="status"></span>
+  </form>
+</section>
+
+<div id="landmark-pins"></div>
+<dialog id="landmarks" aria-labelledby="landmark-title">
+  <header>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4q4-3 8 0t7 0v11q-3 3-7 0t-8 0M3 21h5"/></svg>
+    <h2 id="landmark-title">Landmarks</h2><span id="landmark-total"></span>
+    <button id="landmark-close" aria-label="Close landmarks" autofocus><svg viewBox="0 0 20 20"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+  </header>
+  <div id="landmark-body">
+    <select id="landmark-picker" aria-label="Choose a landmark"></select>
+    <nav id="landmark-list" aria-label="Saved files"></nav>
+    <section id="landmark-detail" aria-label="File preview">
+      <div id="landmark-stage"></div>
+      <footer>
+        <div id="landmark-caption"><div id="landmark-info"></div><button id="landmark-back"></button></div>
+        <a id="landmark-save" download><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4"/></svg>Download</a>
+        <button id="landmark-open">Open on Mac <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16 16 4M5 4h11v11"/></svg></button>
+      </footer>
+      <span id="landmark-status" role="status"></span>
+    </section>
+  </div>
+</dialog>
+<dialog id="conversation" aria-labelledby="conversation-title">
+  <header><b id="conversation-title">Conversation and activity</b><button type="button">Close</button></header>
+  <div></div>
+</dialog>
+<header id="top">
+  <div id="worlds" role="radiogroup" aria-label="How the map looks"></div>
+  <div id="kinds" role="radiogroup" aria-label="Who drives"></div>
+  <div id="keys"><button id="key" aria-pressed="false">Index</button></div>
+</header>
+
+<div id="sign"><h1></h1><p></p></div>
+<aside id="card" hidden></aside>
+<aside id="index" aria-label="Index of the map" hidden></aside>
+<div id="race" hidden><h2></h2><canvas width="640" height="270"></canvas><p></p></div>
+<div id="bill" hidden></div>
+
+<div id="stops" role="group" aria-label="Choose waypointz" hidden></div>
+<dialog id="sheet" aria-label="Launch agents"></dialog>
+<button id="dream" hidden>Imagine the drive</button>
+<div id="side" role="group" aria-label="Zoom">
+  <button data-zoom="1.35" aria-label="Zoom in"><svg viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></svg></button>
+  <button data-zoom=".74" aria-label="Zoom out"><svg viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+  <button id="center" aria-label="See the whole map"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+</div>
+
+<footer id="time" aria-label="Drive timeline">
+  <div id="told"><p id="caption"><b></b> <span></span></p><p id="tiers" hidden aria-label="The colour of a driver is the size of its model"></p></div>
+    <button id="play" aria-label="Pause"></button>
+    <button id="speed" aria-label="Speed">1×</button>
+</footer>
+
+<!--live-->
+<script src="maps.js"></script>
+<script src="story.js"></script>
+<script src="world.js"></script>
+<script src="worlds.js"></script>
+<script src="themes.js"></script>
+<script src="being.js"></script>
+<script src="signs.js"></script>
+<script src="fleet.js"></script>
+<script src="live.js"></script>
+<script src="imagine.js"></script>
+<script src="road.js"></script>
+<script src="cards.js"></script>
+<script src="app.js"></script>
+<script src="voice.js"></script>
+<script src="news.js"></script>
+<script src="blocks.js"></script>
+<script src="timeline-data.js"></script>
+<script src="history.js"></script>
+<script src="minds.js"></script>
+<script src="costs.js"></script>
+<script src="pace.js"></script>
+<script src="pick.js"></script>
+<script src="levels.js"></script>
+<script src="landmarks.js"></script>
+<script src="route.js"></script>
+<script src="timeline.js"></script>
+<script src="camera-plan.js"></script>
+<script src="director.js"></script>
+<script src="zoom-lens.js"></script>
+<script src="relationships.js"></script>
+<script src="map-motion.js"></script>
+<script src="geography.js"></script>
+<script src="shared-routes.js"></script>
+<script src="layers.js"></script>
+<script src="station.js"></script>
+<script src="road-guide.js"></script>
+<script src="label-views.js"></script>
+<script src="request-motion.js"></script>
+<script src="incoming-demo.js"></script>
+<script src="menu.js"></script>
+<script src="navigation.js"></script>
+<script src="home.js"></script>
+<script src="/meter.js"></script><script src="/love-roads.js"></script><script src="/unity.js"></script></body>
+</html>

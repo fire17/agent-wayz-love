@@ -1,0 +1,25 @@
+/* the speedometer on the bar at the bottom, beside the guides, and the panel behind it (pace.js) */
+#pace { position: fixed; z-index: 3; bottom: 134px; display: flex; align-items: flex-end; padding: 0; text-align: start; }
+#pace canvas { position: relative; z-index: 1; width: 104px; height: 104px; flex: none; border-radius: 50%; box-shadow: var(--lift); }
+#pace > span { margin-inline-start: -46px; padding: 8px 18px 9px 60px; border-radius: 14px; background: var(--panel); box-shadow: var(--lift); color: var(--ink); transition: background .35s, color .35s; }
+#pace b { display: block; font-weight: 600; font-size: 14.5px; line-height: 1.3; white-space: nowrap; } #pace small { display: block; font-size: 13px; line-height: 1.3; color: var(--soft); } #pace small.some { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+#pace:hover > span { background: var(--tray); } #pace:focus-visible { outline-offset: 5px; border-radius: 16px; }
+
+#paces { position: fixed; z-index: 4; right: 18px; top: 84px; width: 400px; max-height: calc(100vh - 236px); overflow-y: auto; border-radius: 18px; padding: 18px 20px 22px; background: var(--panel); box-shadow: var(--lift); scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#paces .close { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; } #paces .close:hover { background: var(--tray); }
+#paces h2 { font-size: 20px; line-height: 1.2; } #paces h3 { font-size: 14px; font-weight: 600; margin: 22px 0 9px; } #paces p { text-wrap: pretty; overflow-wrap: anywhere; }
+#paces .speed { display: grid; grid-template-columns: 104px 1fr; gap: 16px; align-items: center; padding-inline-end: 30px; } #paces .speed p { font-size: 14px; color: var(--soft); margin-top: 4px; }
+#paces dl { margin: 16px 0 0; display: grid; gap: 7px; font-size: 14.5px; line-height: 1.4; } #paces dl div { display: grid; grid-template-columns: 112px 1fr; gap: 10px; } #paces dt { color: var(--soft); } #paces dd { margin: 0; } #paces .link { text-align: start; }
+#paces ul { list-style: none; padding: 0; margin: 0; display: grid; } #paces .when { font-size: 13.5px; line-height: 1.4; color: var(--soft); }
+#paces .agents { gap: 14px; } #paces .agents li { display: grid; grid-template-columns: 40px 1fr 62px; gap: 12px; align-items: start; }
+#paces .name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; } #paces .name button { padding: 0; font-weight: 600; font-size: 15px; } #paces .name button:hover { text-decoration: underline; text-underline-offset: 3px; }
+#paces .health { font-size: 14px; } #paces .health i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-inline-end: 6px; }
+#paces .full { font-size: 13px; line-height: 1.3; } #paces .full b { font-weight: 600; font-size: 14px; } #paces .full small { color: var(--soft); font-size: 12.5px; } #paces .full .fuel { margin: 2px 0 1px; }
+#paces .lying { gap: 16px; } #paces .lying li { display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: start; } #paces .where { padding: 0; font-weight: 600; text-align: start; line-height: 1.3; } #paces .where:hover { text-decoration: underline; text-underline-offset: 3px; }
+#paces .acts { display: flex; align-items: center; gap: 11px; margin-top: 7px; font-size: 13.5px; color: var(--soft); } #paces .acts button { padding: 6px 13px; border-radius: 10px; background: var(--tray); color: var(--ink); font-weight: 600; font-size: 14px; } #paces .acts button:hover { background: var(--line); }
+#paces .letter { margin-top: 9px; font-size: 13.5px; } #paces pre { margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--tray); font: inherit; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+  #pace { bottom: 132px; } #pace canvas { width: 62px; height: 62px; } #pace > span { display: none; }
+  #paces { left: 8px; right: 8px; width: auto; top: auto; bottom: 180px; max-height: 56vh; } #paces:not([hidden]) ~ #pace, body:has(#card:not([hidden]), #index:not([hidden]), #paces:not([hidden])) #pace { display: none; }
+}

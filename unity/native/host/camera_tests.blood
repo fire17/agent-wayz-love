@@ -1,0 +1,41 @@
+namespace host
+
+test "Bound identifiers are specific followed drives" {
+    assert valid_mid("own-0123456789abcdefabcd")
+    assert !valid_mid("own-0123456789abcdefabc")
+    assert !valid_mid("own-0123456789abcdefabc/")
+    assert !valid_mid("own-0123456789abcdefabcD")
+}
+
+test "Static paths reject traversal and hidden files" {
+    assert valid_path("/original/themes/fonts/display.ttf")
+    assert !valid_path("/../journal")
+    assert !valid_path("/.prefs")
+    assert !valid_path("/x//secret")
+    assert !valid_path("/%2e%2e/secret")
+}
+
+test "Camera goals keep UTF-8 and normalize separators" {
+    assert goal_text("  השוואה  A/B  ") == "השוואה A/B"
+    assert goal_text("alpha\tbeta\nnext") == "alpha beta next"
+    assert goal_text("secret=example") == "[redacted]"
+}
+
+test "Camera public response cannot disclose the binding fingerprint" {
+    let state = view_defaults("private")
+    state.signature = ""
+    let encoded = std.json.encode(state)
+    assert !encoded.contains("signature")
+    assert !encoded.contains("cue")
+    assert encoded.contains("stars")
+    assert encoded.contains("ranks")
+}
+
+test "Camera seconds accept the UI text field and the numeric shape" {
+    let a: [u8] = "{\"seconds\":\"45\"}"
+    let b: [u8] = "{\"seconds\":45}"
+    let c: [u8] = "{\"seconds\":-1}"
+    assert camera_seconds(std.json.Cursor.new(a),12) == 45
+    assert camera_seconds(std.json.Cursor.new(b),12) == 45
+    assert camera_seconds(std.json.Cursor.new(c),12) == 0
+}

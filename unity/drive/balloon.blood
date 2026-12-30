@@ -1,0 +1,67 @@
+namespace drive
+
+priv fn area(boxes: [f64], i: u64, x: f64, y: f64, right: f64, bottom: f64) -> f64 {
+    if boxes[i] >= right || boxes[i + 2] <= x { return 0.0 }
+    if boxes[i + 1] >= bottom || boxes[i + 3] <= y { return 0.0 }
+    let dx = std.f64.min(right, boxes[i + 2]) - std.f64.max(x, boxes[i])
+    let dy = std.f64.min(bottom, boxes[i + 3]) - std.f64.max(y, boxes[i + 1])
+    std.f64.max(0.0, dx) * std.f64.max(0.0, dy)
+}
+
+// The caller supplies a viewport, actual scene obstacles, then name boxes.
+// The stem collision score only depends on elevation. Keep the seven
+// horizontal trials in original order to preserve ties and label stability.
+@export("wayz_balloon")
+pub fn balloon(boxes: [f64], objects: u32, x: f64, low: f64, w: f64, h: f64, size: f64, prev_y: f64, prev_x: f64, mut answer: [f64]) -> u32 {
+    let names = 4 + 4 * objects.to_u64()
+    if boxes.len < names || boxes.len % 4 != 0 || answer.len < 2 || w <= 0.0 || h <= 0.0 { return 0 }
+    let heights: [f64; 5] = [0.0,0.7,1.5,2.4,3.3]
+    let shifts: [f64; 7] = [0.0,-0.36,0.36,-0.7,0.7,-1.05,1.05]
+    answer[0] = 0.0
+    answer[1] = 0.0
+    let found = false
+    let least = 0.0f64
+    for k in 0..5 {
+        let up = heights[k]
+        let t = low - up * h
+        let stem = 0.0f64
+        for i in 1..(names / 4) {
+            stem += area(boxes, 4 * i, x - size, t + h, x + size, low + h)
+        }
+        for j in 0..7 {
+            let side = shifts[j]
+            let l = x - w / 2.0 + side * w
+            let hit = 0.0f64
+            for i in 1..(names / 4) {
+                hit += area(boxes, 4 * i, l, t, l + w, t + h)
+            }
+            let covered = 0.0f64
+            for i in (names / 4)..(boxes.len / 4) {
+                let p = 4 * i
+                let label = area(boxes, p, l, t, l + w, t + h)
+                let tail = area(boxes, p, x - size * 0.5, t + h, x + size * 0.5, low + h)
+                let surface = (boxes[p + 2] - boxes[p]) * (boxes[p + 3] - boxes[p + 1])
+                if surface == 0.0 { return 1 }
+                covered += (label + tail) / surface
+            }
+            let visible = area(boxes, 0, l, t, l + w, t + h)
+            let score = (hit * 2.0 + stem * 2.0) / (w * h) + covered * 1.6 + (1.0 - visible / (w * h)) * 5.0 + up * 0.12 + side * side * 0.34
+            if prev_y == up && prev_x == side { score -= 0.15 }
+            if !found || score < least {
+                least = score
+                found = true
+                answer[0] = up
+                answer[1] = side
+            }
+        }
+    }
+    1
+}
+
+test "a driver's caption avoids the stop directly above it" {
+    let bounds: [f64; 8] = [-400.0,-400.0,400.0,400.0,-10.0,0.0,10.0,20.0]
+    let out: [f64; 2] = [0.0,0.0]
+    assert balloon(bounds, 1, 0.0, 0.0, 50.0, 20.0, 2.0, -1.0, -1.0, mut out) == 1
+    assert out[0] > 0.0 || out[1] != 0.0
+    assert balloon(bounds, 2, 0.0, 0.0, 50.0, 20.0, 2.0, -1.0, -1.0, mut out) == 0
+}

@@ -1,0 +1,152 @@
+namespace drive
+
+/// Coordinates from the browser are measured from the upper-left of the
+/// application. Select the usable map area before navigation overlays.
+@export("wayz_map_view")
+pub fn map_view(mut out: [f64], flags: u32, width: f64, words_right: f64, words_bottom: f64, sign_bottom: f64, dock_top: f64) -> u32 {
+    if out.len < 4 { return 0 }
+    let wide = width > 760.0
+    if wide {
+        out[0] = words_right + 10.0
+        out[1] = if (flags & 1) != 0 { std.f64.max(128.0, sign_bottom + 12.0) } else { 128.0 }
+        out[2] = width - out[0] - 24.0
+        out[3] = dock_top - out[1] - 22.0
+        if (flags & 4) != 0 { out[3] -= 170.0 }
+        if (flags & 16) != 0 { out[2] -= 420.0 } else if (flags & 8) != 0 { out[2] -= 350.0 }
+        if (flags & 64) != 0 { out[2] -= 420.0 }
+    } else {
+        out[0] = 0.0
+        out[1] = words_bottom + 18.0
+        out[2] = width
+        out[3] = dock_top - out[1] - 16.0
+        if (flags & 2) != 0 {
+            out[1] += 50.0
+            out[3] -= 50.0
+        }
+    }
+    if (flags & 32) != 0 { out[3] -= if wide { 88.0 } else { 52.0 } }
+    1
+}
+
+/// Position interpolation and fading use the same playhead. Entries are
+/// current x/y/from, target x/y/from, birth and presence, followed by drops.
+@export("wayz_waypoint_motion")
+pub fn waypoint_motion(mut points: [f64], count: u32, dt: f64, t: f64) -> u32 {
+    let n = count.to_u64()
+    if points.len < 8 * n { return 0 }
+    let amount = 1.0 - std.f64.exp(-dt * 5.0)
+    for i in 0..n {
+        let p = 8 * i
+        if points[p + 7] == 0.0 || points[p + 6] > t {
+            points[p + 7] = 0.0
+            continue
+        }
+        for j in p..p + 3 {
+            points[j] += (points[j + 3] - points[j]) * amount
+        }
+    }
+    for i in n * 8..points.len {
+        let age = t - points[i]
+        points[i] = if age >= 0.0 && age < 1.0 { 1.0 - age } else { 0.0 }
+    }
+    1
+}
+
+/// Fit camera bounds for all three worlds, including zero-waypoint states.
+/// A four-slot header precedes the visible point pairs.
+@export("wayz_map_bounds")
+pub fn map_bounds(mut out: [f64], style: u32, flags: u32, left: f64, right: f64) -> u32 {
+    if out.len < 6 || out.len % 2 != 0 { return 0 }
+    let x0 = out[4]
+    let x1 = x0
+    let y0 = out[5]
+    let y1 = y0
+    for i in 3..out.len / 2 {
+        let x = out[2 * i]
+        let y = out[2 * i + 1]
+        x0 = std.f64.min(x0, x)
+        x1 = std.f64.max(x1, x)
+        y0 = std.f64.min(y0, y)
+        y1 = std.f64.max(y1, y)
+    }
+    let board = (flags & 1) != 0
+    let empty = (flags & 2) != 0
+    if style == 2 {
+        let mid = (left + right) / 2.0
+        let half = std.f64.max(700.0, right - left) / 2.0
+        x0 = std.f64.min(x0, mid - half + 100.0)
+        x1 = std.f64.max(x1, mid + half - 100.0)
+        y0 = std.f64.min(y0, 40.0)
+        y1 = std.f64.max(y1, if empty { 330.0 } else { 40.0 })
+    } else if empty {
+        let x: f64 = if style == 1 { 560.0 } else { 700.0 }
+        let y: f64 = if style == 1 { 120.0 } else { 300.0 }
+        x0 = std.f64.min(x0, x)
+        x1 = std.f64.max(x1, x)
+        y0 = std.f64.min(y0, y)
+        y1 = std.f64.max(y1, y)
+    }
+    let west: f64 = if style == 1 { 110.0 } else if style == 2 { 130.0 } else { 190.0 }
+    let north: f64 = if style == 1 { 84.0 } else if style == 2 { 96.0 } else { 70.0 }
+    let east: f64 = if style == 3 { 110.0 } else { 130.0 }
+    let south: f64 = if style == 2 { 90.0 } else if style == 3 { 66.0 } else { 96.0 }
+    out[0] = x0 - west
+    out[1] = y0 - (north + if board { 54.0 } else { 0.0 })
+    out[2] = x1 + east - out[0]
+    out[3] = y1 + (south + if board { 34.0 } else { 0.0 }) - out[1]
+    1
+}
+
+priv fn focus_mid(lo: f64, hi: f64, before: f64, after: f64, origin: f64, size: f64, see: f64) -> f64 {
+    let half = std.f64.min(size, see) / 2.0
+    let center = (lo - before + hi + after) / 2.0
+    let c = std.f64.min(origin + size - half, std.f64.max(origin + half, center))
+    std.f64.min(lo - before + see / 2.0, std.f64.max(hi + after - see / 2.0, c))
+}
+
+/// Focus on a pinned project, recent live activity or example progress.
+/// Mode 1 accepts a single project point, 2 live, 3 simulated activity.
+@export("wayz_focus")
+pub fn focus(mut data: [f64], mode: u32, whole: f64, vw: f64, vh: f64, bx: f64, by: f64, bw: f64, bh: f64) -> u32 {
+    if data.len < 6 || data.len % 2 != 0 { return 0 }
+    if mode == 1 {
+        let k = std.f64.clamp(vw / 1150.0, 0.52, 0.95)
+        data[2] = vw / k
+        data[3] = vh / k
+        data[0] = data[4] - data[2] * 0.56
+        data[1] = data[5] - data[3] * 0.57
+        return 1
+    }
+    let x0 = data[4]
+    let x1 = x0
+    let y0 = data[5]
+    let y1 = y0
+    for i in 3..data.len / 2 {
+        let x = data[2 * i]
+        let y = data[2 * i + 1]
+        x0 = std.f64.min(x0, x)
+        x1 = std.f64.max(x1, x)
+        y0 = std.f64.min(y0, y)
+        y1 = std.f64.max(y1, y)
+    }
+    let k = std.f64.min(0.98, whole * 1.75)
+    if mode == 3 {
+        let w = std.f64.min(bw, std.f64.max(vw / k, x1 - x0 + 340.0))
+        let h = std.f64.min(bh, std.f64.max(vh / k, y1 - y0 + 260.0))
+        data[0] = std.f64.clamp((x0 + x1) / 2.0 - w / 2.0, bx, std.f64.max(bx, bx + bw - w))
+        data[1] = std.f64.clamp((y0 + y1) / 2.0 - h / 2.0, by, std.f64.max(by, by + bh - h))
+        data[2] = w
+        data[3] = h
+        return 1
+    }
+    k = std.f64.min(k, (vw - 120.0 - 130.0) / std.f64.max(1.0, x1 - x0))
+    k = std.f64.min(k, (vh - 150.0 - 74.0) / std.f64.max(1.0, y1 - y0))
+    if k < whole * 1.08 { return 0 }
+    let w = vw / k
+    let h = vh / k
+    data[0] = focus_mid(x0, x1, 120.0 / k, 130.0 / k, bx, bw, w) - w / 2.0
+    data[1] = focus_mid(y0, y1, 150.0 / k, 74.0 / k, by, bh, h) - h / 2.0
+    data[2] = w
+    data[3] = h
+    1
+}

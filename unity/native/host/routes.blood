@@ -1,0 +1,217 @@
+namespace host
+
+/// A route is one actor's work on the bound map. Nothing here discovers
+/// sessions, opens sibling drives or reads from the network.
+pub struct Lane {
+    key: str, label: str, targets: Map<u64,bool>,
+    body: str = "",
+}
+
+pub struct Tracks {
+    version: str = "",
+    lanes: Vec<Lane>,
+    catalog: str = "",
+    gap: bool = false,
+}
+
+pub struct Point {
+    node: u64,
+    lane: u64,
+    row: str,
+}
+
+pub fn empty_tracks() -> Tracks {
+    Tracks { lanes:Vec.new() }
+}
+
+pub fn short_key(text: str) -> str {
+    let raw: [u8] = text
+    let digest = std.crypto.sha256(raw)
+    let prefix = std.bytes.Bytes.with_capacity(12)
+    for i in 0..12 { prefix.push_byte(digest[i]) }
+    std.enc.hex_str(prefix.view_range(0,12))
+}
+
+pub fn scope_key(mid: str, actor: str) -> str {
+    let seed = mid.clone()
+    seed.push(":")
+    seed.push(actor)
+    let key = "f-"
+    key.push(short_key(seed))
+    key
+}
+
+/// Precompute a lane on first demand. The installed picker polls each lane
+/// independently, so unchanged versions must never reparse the journal.
+pub fn build_tracks(bytes: std.bytes.Bytes, mid: str, stamp: str) -> Option<Tracks> {
+    let result = empty_tracks()
+    let people: Map<str,u64> = Map.new()
+    let ids: Map<str,u64> = Map.new()
+    let rows: Vec<Point> = Vec.new()
+    let last = 0u64
+    let at = 0u64
+    while at < bytes.len() {
+        let nl = std.bytes.find_byte(bytes,at,bytes.len(),'\n')
+        if nl == bytes.len() { break }
+        let raw = bytes.view_range(at,nl)
+        at = nl+1
+        let reader = std.json.Cursor.new(raw)
+        reader.skip_value() catch { std.json.Bad { .. } => { result.gap=true; continue } }
+        if !reader.at_end() { result.gap=true; continue }
+        let doc = std.json.Cursor.new(raw)
+        let seq = doc.u64_or("n",0) ?? 0
+        let t = doc.f64_or("t",0.0) ?? 0.0
+        if seq == 0 || seq > 9007199254740991 || t <= 0.0 { result.gap=true; continue }
+        if seq <= last { continue }
+        if seq != last+1 { result.gap=true }
+        last = seq
+        let kind = doc.str_or("kind","") ?? ""
+        if kind=="tool" || kind=="reply" || kind=="message" || kind=="page" || kind=="landmark" || kind=="delegated" { continue }
+        let entry = doc.field("o") catch { std.json.Bad { .. } => { result.gap=true; continue } }
+        let op = entry.str_or("op","") ?? ""
+        let shape = op=="place" || op=="change" || op=="drop"
+        if !shape && op!="drive" && op!="step" && op!="wait" && op!="block" && op!="back" && op!="arrive" { continue }
+        let id = entry.str_or("id","") ?? ""
+        if id=="" || id.len()>256 { result.gap=true; continue }
+        if !ids.contains(id) { ids.insert_str_view(id,ids.len()+1) }
+        let node = ids.get_str(id) ?? 0
+        let actor = entry.str_or("who","") ?? ""
+        if actor == "" && !shape { actor = doc.str_or("by","") ?? "" }
+        let lane = 0u64
+        if actor != "" && actor.len() <= 256 {
+            if !people.contains(actor) {
+                if result.lanes.len() >= 48 { return .None }
+                let label = actor.clone()
+                if !public_line(label) || label.len() > 96 || label.contains("own-") {
+                    label = "Agent "
+                    label.push(std.json.encode(result.lanes.len()+1))
+                }
+                let index = result.lanes.len()+1
+                people.insert_str_view(actor,index)
+                result.lanes.push(Lane { key:scope_key(mid,actor),label:move label,targets:Map.new() })
+            }
+            lane = people.get_str(actor) ?? 0
+            if lane > 0 { result.lanes[lane-1].targets.insert(node,true) }
+        } else if !shape { result.gap=true; continue }
+        let item = "{\"n\":"
+        item.push(std.json.encode(seq))
+        item.push(",\"t\":")
+        item.push(std.json.encode(t))
+        item.push(",\"op\":")
+        item.push(std.json.encode(op))
+        item.push(",\"id\":\"")
+        item.push(std.json.encode(node))
+        item.push("\"")
+        if shape {
+            let title = entry.str_or("title","") ?? ""
+            if public_line(title) && !title.contains("own-") {
+                item.push(",\"title\":")
+                item.push(std.json.encode(title))
+            }
+            lane = 0
+        } else {
+            item.push(",\"actor\":")
+            item.push(std.json.encode(result.lanes[lane-1].label))
+        }
+        item.push("}")
+        if rows.len() >= 65536 { return .None }
+        rows.push(Point { node:node,lane:lane,row:move item })
+    }
+    if last == 0 { return .None }
+    let groups = "{\"groups\":{"
+    let labels = "},\"labels\":{"
+    for i in 0..result.lanes.len() {
+        if i>0 { labels.push(",") }
+        if i%12 == 0 {
+            if i>0 { groups.push("],") }
+            groups.push("\"agents-")
+            groups.push(std.json.encode(i/12+1))
+            groups.push("\":[")
+        } else { groups.push(",") }
+        let key = std.json.encode(result.lanes[i].key)
+        groups.push(key)
+        labels.push(key)
+        labels.push(":")
+        labels.push(std.json.encode(result.lanes[i].label))
+    }
+    if result.lanes.len()>0 { groups.push("]") }
+    groups.push(labels)
+    groups.push("}}")
+    result.catalog = move groups
+    result.version = stamp.clone()
+    let total = 0u64
+    for i in 0..result.lanes.len() {
+        let body = "["
+        for j in 0..rows.len() {
+            let point = rows[j]
+            if point.lane != 0 && point.lane != i+1 { continue }
+            if !result.lanes[i].targets.contains(point.node) { continue }
+            if body.len() > 1 { body.push(",") }
+            body.push(point.row)
+            if body.len()>4_194_304 { return .None }
+        }
+        body.push("]")
+        total += body.len()
+        if total>16_777_216 { return .None }
+        result.lanes[i].body = move body
+    }
+    .Some(move result)
+}
+
+pub fn tracks_stamp(inode: u64, size: u64, modified: i64) -> str {
+    let marker = std.json.encode(inode)
+    marker.push(":")
+    marker.push(std.json.encode(size))
+    marker.push(":")
+    marker.push(std.json.encode(modified))
+    short_key(marker)
+}
+
+/// Only a private regular file in this selected drive is eligible. Recheck
+/// both metadata and binding before publishing a newly parsed snapshot.
+pub fn routes_get(cfg: Settings, mut c: Conn, mut cache: Tracks, path: str, query: str) -> bool needs { std.os.Libc,std.sys.Fs } {
+    let state = binding(cfg.home)
+    if field(state,"mid") != cfg.mid { return wrong(mut c) }
+    if path != "/routes/catalog" && (!path.starts_with("/routes/f-") || path.len() != 34) { return missing(mut c) }
+    if query!="" && (!query.starts_with("known=") || query.contains("&") || query.len()>70) { return wrong(mut c) }
+    let fd = scoped_open(cfg.home,cfg.relative) catch { std.os.Errno { .. } => return missing(mut c) }
+    defer std.os.close_quiet(move fd)
+    let raw = fd.fstat() catch { std.os.Errno { .. } => return missing(mut c) }
+    if !private_file(raw) { return missing(mut c) }
+    let meta = std.sys.Fs.stat_fd(fd) catch { std.sys.IoError { .. } => return missing(mut c) }
+    if !(meta.kind is .File) || meta.len > 16_777_216 { return missing(mut c) }
+    let stamp = tracks_stamp(meta.inode,meta.len,meta.modified.ns)
+    if cache.version != stamp {
+        let data = std.sys.Fs.read_regular_bounded_fd(fd,16_777_216) catch { std.sys.IoError { .. } => return missing(mut c) }
+        let .Some(snapshot) = build_tracks(data,cfg.mid,stamp) else { return missing(mut c) }
+        let after = std.sys.Fs.stat_fd(fd) catch { std.sys.IoError { .. } => return missing(mut c) }
+        if tracks_stamp(after.inode,after.len,after.modified.ns) != stamp || field(binding(cfg.home),"mid") != cfg.mid { return missing(mut c) }
+        cache = move snapshot
+    }
+    if path == "/routes/catalog" { return json_reply(mut c,"200 OK",cache.catalog) }
+    let view: [u8] = state
+    let paused = std.json.Cursor.new(view).bool_or("paused",false) ?? false
+    let status = if paused { "paused" } else if field(state,"runtime")=="manual" { "manual" } else { "online" }
+    for i in 0..cache.lanes.len() {
+        let prefix = "/routes/"
+        prefix.push(cache.lanes[i].key)
+        if path != prefix { continue }
+        let known = "known="
+        known.push(cache.version)
+        let body = "{\"version\":"
+        body.push(std.json.encode(cache.version))
+        body.push(",\"label\":")
+        body.push(std.json.encode(cache.lanes[i].label))
+        body.push(",\"status\":")
+        body.push(std.json.encode(status))
+        body.push(",\"url\":\"\",\"caption\":\"\",\"until\":0,\"gap\":")
+        body.push(std.json.encode(cache.gap))
+        if query != known {
+            body.push(",\"rows\":")
+            body.push(cache.lanes[i].body)
+        }
+        body.push("}")
+        return json_reply(mut c,"200 OK",body)
+    }
+    missing(mut c)
+}

@@ -1,0 +1,83 @@
+namespace drive
+
+// Opcodes 33 and 34 select rounded end caps and centered glyphs.
+// The palette reserves 89..99 for the live dial and its gear colors.
+@export("wayz_dial")
+pub fn speed_dial(mut out: [f64], x: f64, y: f64, radius: f64, t: f64, speed: f64, gear: u32, dark: u32) -> u32 {
+    if out.len < 96 || gear > 4 { return 0 }
+    let value = bound(speed, 0.0, 1.0)
+    let start = std.f64.PI * 0.75
+    let sweep = std.f64.PI * 1.5
+    let shake = if value > 0.01 {
+        (std.f64.sin(t * 23.0) * 0.6 + std.f64.sin(t * 37.0 + 1.0)) * (0.004 + value * 0.011)
+    } else { 0.0 }
+    let angle = start + sweep * bound(value + shake, 0.0, 1.0)
+    let rim = if dark != 0 { 91.0 } else { 89.0 }
+    let color = 94.0 + gear.to_f64()
+    let p = pen(mut out, 0, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    p = pen(mut out, p, 33.0)
+    p = circle(mut out, p, 0.0, 0.0, radius * 0.95, 0.0, 7.0)
+    p = ink(mut out, p, 3.0, if dark != 0 { 90.0 } else { 1.0 })
+    p = pair(mut out, p, 4.0, rim, radius * 0.1)
+    p = circle(mut out, p, 0.0, 0.0, radius * 0.71, start, start + sweep)
+    p = pair(mut out, p, 4.0, if dark != 0 { 92.0 } else { 93.0 }, radius * 0.17)
+    if value > 0.01 {
+        p = circle(mut out, p, 0.0, 0.0, radius * 0.71, start, start + sweep * value)
+        p = pair(mut out, p, 4.0, color, radius * 0.17)
+    }
+    p = ink(mut out, p, 14.0, angle)
+    p = pen(mut out, p, 2.0)
+    p = pair(mut out, p, 6.0, radius * 0.34, -radius * 0.15)
+    p = pair(mut out, p, 7.0, radius * 0.87, 0.0)
+    p = pair(mut out, p, 7.0, radius * 0.34, radius * 0.15)
+    p = pen(mut out, p, 24.0)
+    p = ink(mut out, p, 3.0, if dark != 0 { 1.0 } else { 89.0 })
+    p = ink(mut out, p, 14.0, -angle)
+    p = circle(mut out, p, 0.0, 0.0, radius * 0.47, 0.0, 7.0)
+    p = ink(mut out, p, 3.0, color)
+    let size = radius * 0.7
+    p = box_command(mut out, p, 34.0, gear.to_f64(), 0.0, size * 0.06, size)
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+@export("wayz_speed_lines")
+pub fn wind_streaks(mut out: [f64], x: f64, y: f64, s: f64, t: f64, angle: f64, speed: f64) -> u32 {
+    let value = bound((speed - 0.3) / 0.7, 0.0, 1.0)
+    if value <= 0.0 { return 1 }
+    if out.len < 104 { return 0 }
+    let count = 3 + std.f64.floor(value * 3.0 + 0.5).to_u64()
+    let p = pen(mut out, 0, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    p = ink(mut out, p, 14.0, angle)
+    p = pen(mut out, p, 33.0)
+    for i in 0..count {
+        let phase = t * (1.5 + value * 1.6) + i.to_f64() * 0.381
+        let u = phase - (if phase < 0.0 { std.f64.ceil(phase) } else { std.f64.floor(phase) })
+        let across = ((i * 2 + 1).to_f64() / count.to_f64() - 1.0) * 13.0 * s
+        let back = -(13.0 + u * 15.0 * (0.5 + value)) * s
+        let length = (9.0 + value * 20.0) * (0.65 + (i * 7 % 5).to_f64() * 0.13) * s
+        p = ink(mut out, p, 1.0, std.f64.sin(u * std.f64.PI) * (0.55 + value * 0.45))
+        p = pen(mut out, p, 2.0)
+        p = pair(mut out, p, 6.0, back, across)
+        p = pair(mut out, p, 7.0, back - length, across)
+        p = pair(mut out, p, 4.0, 1.0, 4.6 * s)
+        p = pair(mut out, p, 4.0, 99.0, 2.2 * s)
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+@export("wayz_refusal")
+pub fn refusal_stamp(mut out: [f64], x: f64, y: f64, scale: f64) -> u32 {
+    if out.len < 32 { return 0 }
+    let u = x + 19.0 * scale
+    let v = y - 43.0 * scale
+    let p = circle(mut out, 0, u, v, 9.0 * scale, 0.0, 7.0)
+    p = ink(mut out, p, 3.0, 3.0)
+    p = pair(mut out, p, 4.0, 1.0, 2.5 * scale)
+    p = pen(mut out, p, 33.0)
+    p = paint_cross(mut out, p, u, v, 7.5 * scale, false, 1.0)
+    p.to_u32() + 1
+}

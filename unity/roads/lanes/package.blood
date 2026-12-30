@@ -1,0 +1,1 @@
+Package { name: "lanes", src: ".", caps: [], ffi: Ffi { symbols: ["rw_*"] } }

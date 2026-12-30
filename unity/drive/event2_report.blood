@@ -1,0 +1,165 @@
+namespace drive
+
+/// Compute the full timeline review in one pass over each table plus two
+/// stable sorts. Events are ordered by time, spans by opening, observations
+/// by contributor and time. Intervals are clipped to the selected viewport.
+/// Header 0..7 contains counters, 7..10 the longest gap, 10 union of waits,
+/// 11..14 peak, first peak and parallel seconds. Header 14 and 15 count
+/// active intervals and timed cycles. Header 16 is the median cycle duration.
+@export("wayz_review")
+pub fn review(mut a: [f64], event_count: u32, span_count: u32, observations: u32, agent_count: u32, left: f64, right: f64) -> u32 {
+    let n = event_count.to_u64()
+    let m = span_count.to_u64()
+    let agents = agent_count.to_u64()
+    let obs = observations.to_u64()
+    let spans = 17 + 5 * n
+    let items = spans + 5 * m
+    let contributors = items + 3 * obs
+    let distinct = contributors + 6 * agents
+    let timed = distinct + n
+    let indexes = timed + 4 * n
+    let edges = indexes + n
+    let owners = edges + 8 * m
+    let activity = owners + 2 * m
+    let active = activity + 6 * m
+    if a.len != active + m + 1 { return 0 }
+    for i in 0..17 { a[i] = 0.0 }
+    for i in contributors..timed { a[i] = 0.0 }
+    for i in active..a.len { a[i] = 0.0 }
+    a[7] = left
+    a[8] = left
+    a[12] = left
+    let cycles = 0u64
+    let cursor = left
+    for i in 0..n {
+        let p = 17 + i * 5
+        let t = a[p]
+        a[p + 4] = 0.0
+        if t < left || t > right { continue }
+        a[p + 4] = 1.0
+        if t - cursor > a[9] {
+            a[7] = cursor
+            a[8] = t
+            a[9] = t - cursor
+        }
+        cursor = t
+        let op = a[p + 1].to_u32()
+        if op == 7 {
+            a[0] += 1.0
+            let id = a[p + 2].to_u64()
+            if id >= n { return 0 }
+            if a[distinct + id] == 0.0 {
+                a[6] += 1.0
+                a[distinct + id] = 1.0
+            }
+        } else if op == 9 { a[1] += 1.0 }
+        else if op == 8 { a[2] += 1.0 }
+        else if op == 24 || op == 33 { a[3] += 1.0 }
+        else if op == 29 { a[4] += 1.0 }
+        else if op == 31 { a[5] += 1.0 }
+        if a[p + 3] >= 0.0 {
+            a[timed + 2 * cycles] = a[p + 3]
+            a[timed + 2 * cycles + 1] = 0.0
+            a[indexes + cycles] = i.to_f64()
+            cycles += 1
+        }
+    }
+    if right - cursor > a[9] {
+        a[7] = cursor
+        a[8] = right
+        a[9] = right - cursor
+    }
+    if cycles > 0 {
+        questions(mut a[timed..timed + 4 * cycles])
+        let order = timed + 2 * cycles
+        let lo = a[order + (cycles - 1) / 2].to_u64()
+        let hi = a[order + cycles / 2].to_u64()
+        a[16] = (a[timed + 2 * lo] + a[timed + 2 * hi]) / 2.0
+        for i in 0..cycles {
+            a[timed + i] = a[indexes + a[order + i].to_u64()]
+        }
+    }
+    a[15] = cycles.to_f64()
+    let total = 0u64
+    let last_wait = left
+    for i in 0..m {
+        let p = spans + i * 5
+        if a[p] >= right || a[p + 1] <= left {
+            a[p + 2] = 0.0
+            continue
+        }
+        let start = std.f64.max(left, a[p])
+        let end = std.f64.min(right, a[p + 1])
+        let kind = a[p + 2].to_u32()
+        a[p] = start
+        a[p + 1] = end
+        if kind == 2 {
+            a[10] += std.f64.max(0.0, end - std.f64.max(start, last_wait))
+            last_wait = std.f64.max(last_wait, end)
+        }
+        if kind != 1 { continue }
+        let agent = a[p + 4].to_u64()
+        if agent > agents { return 0 }
+        if agent > 0 {
+            let q = contributors + (agent - 1) * 6
+            if a[q + 5] == 0.0 {
+                a[q + 3] = start
+                a[q + 4] = start
+                a[q + 5] = 1.0
+            }
+            a[q] += std.f64.max(0.0, end - std.f64.max(start, a[q + 4]))
+            a[q + 4] = std.f64.max(a[q + 4], end)
+        }
+        let who = a[p + 3]
+        if !(who > 0.0 && who <= m.to_f64() && end > start) { continue }
+        a[edges + 2 * total] = start
+        a[edges + 2 * total + 1] = 1.0
+        a[edges + 2 * total + 2] = end
+        a[edges + 2 * total + 3] = -1.0
+        a[owners + total] = who
+        a[owners + total + 1] = who
+        total += 2
+    }
+    for i in 0..obs {
+        let p = items + 3 * i
+        let t = a[p]
+        if t < left || t > right { continue }
+        let agent = a[p + 2].to_u64()
+        if agent >= agents { return 0 }
+        let q = contributors + agent * 6
+        if a[q + 2] == 0.0 {
+            a[q + 3] = t
+            a[q + 5] = 1.0
+        }
+        a[q + 1] += a[p + 1]
+        a[q + 2] += 1.0
+    }
+    questions(mut a[edges..edges + total * 4])
+    let current = 0.0f64
+    let last = left
+    let emitted = 0u64
+    for i in 0..total {
+        let j = a[edges + 2 * total + i].to_u64()
+        let t = a[edges + 2 * j]
+        let delta = a[edges + 2 * j + 1]
+        let id = a[owners + j].to_u64()
+        if current > 0.0 && t > last {
+            let k = activity + 3 * emitted
+            a[k] = last
+            a[k + 1] = t
+            a[k + 2] = current
+            emitted += 1
+        }
+        if current > 1.0 { a[13] += t - last }
+        last = t
+        if a[active + id] == 0.0 { current += 1.0 }
+        a[active + id] += delta
+        if a[active + id] == 0.0 { current -= 1.0 }
+        if current > a[11] {
+            a[11] = current
+            a[12] = t
+        }
+    }
+    a[14] = emitted.to_f64()
+    1
+}

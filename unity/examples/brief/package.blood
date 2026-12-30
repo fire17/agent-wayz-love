@@ -1,0 +1,1 @@
+Package { name: "brief", entry: "brief.main", src: ".", caps: [.Stdio, .Env] }

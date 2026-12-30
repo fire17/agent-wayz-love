@@ -1,0 +1,115 @@
+namespace drive
+
+// For each column scan the obstacles once, keeping only its horizontal
+// intersection spans. Storing these in source order preserves score ties.
+priv fn column_intersections(boxes: [f64], mut scratch: [f64], cursor: u64, left: f64, right: f64) -> u64 {
+    let p = cursor
+    for i in 0..(boxes.len / 4) {
+        let j = 4 * i
+        if boxes[j] >= right || boxes[j + 2] <= left { continue }
+        scratch[p] = boxes[j + 1]
+        scratch[p + 1] = boxes[j + 3]
+        scratch[p + 2] = std.f64.min(right, boxes[j + 2]) - std.f64.max(left, boxes[j])
+        p += 3
+    }
+    p
+}
+
+priv fn covered_area(spans: [f64], top: f64, bottom: f64) -> f64 {
+    let total = 0.0f64
+    for i in 0..(spans.len / 3) {
+        let j = 3 * i
+        if spans[j] >= bottom || spans[j + 1] <= top { continue }
+        let h = std.f64.min(bottom, spans[j + 1]) - std.f64.max(top, spans[j])
+        if h > 0.0 && spans[j + 2] > 0.0 { total += spans[j + 2] * h }
+    }
+    total
+}
+
+/// A workflow card beside its driver. The input starts with viewport
+/// bounds followed by ordinary rectangles, protected destinations and
+/// road samples. The first output pair is the offset from that driver.
+@export("wayz_carpet")
+pub fn carpet_layout(boxes: [f64], mut out: [f64], obstacles: u32, guarded: u32,
+                     x: f64, y: f64, w: f64, h: f64, s: f64, prior: u32, px: f64, py: f64) -> u32 {
+    let first = 4 + 4 * obstacles.to_u64()
+    let last = first + 4 * guarded.to_u64()
+    if boxes.len < last || boxes.len % 4 != 0 || w <= 0.0 || h <= 0.0 { return 0 }
+    if out.len < 2 + (boxes.len / 4 - 1) * 3 { return 0 }
+    let step = std.f64.max(46.0, (boxes[2] - boxes[0]) / 26.0)
+    let least = std.f64.INFINITY
+    let area_size = w * h
+    out[0] = 0.0
+    out[1] = -h / 2.0 - 90.0 * s
+    let u = boxes[0] + w / 2.0 + 6.0
+    while u <= boxes[2] - w / 2.0 {
+        let left = u - w / 2.0
+        let right = u + w / 2.0
+        let a = column_intersections(boxes[4..first], mut out, 2, left, right)
+        let b = column_intersections(boxes[first..last], mut out, a, left, right)
+        let c = column_intersections(boxes[last..boxes.len], mut out, b, left, right)
+        let v = boxes[1] + h / 2.0
+        while v <= boxes[3] - h / 2.0 + 10.0 {
+            let top = v - h / 2.0
+            let bottom = v + h / 2.0
+            let dx = u - x
+            let dy = v - y
+            let bias = if prior != 0 && path_distance(dx - px, dy - py) < step { -0.2 } else { 0.0 }
+            let score = covered_area(out[2..a], top, bottom) / area_size * 14.0
+            score += covered_area(out[a..b], top, bottom) / area_size * 120.0
+            // A road overlap cannot improve the cost. Nothing else
+            // can reduce this lower bound after adding the previous bias.
+            if score + bias < least {
+                score += covered_area(out[b..c], top, bottom) / area_size * 2.4
+                score += path_distance(dx, dy) / 700.0
+                score += bias
+                if score < least {
+                    least = score
+                    out[0] = dx
+                    out[1] = dy
+                }
+            }
+            v += step
+        }
+        u += step
+    }
+    1
+}
+
+/// Four possible sides for the driver's nameplate. Its measured glyph
+/// width is the only typographic input from the browser.
+@export("wayz_plate")
+pub fn driver_plate(rooms: [f64], mut out: [f64], x: f64, y: f64, glyphs: f64, size: f64, s: f64, owner: u32) -> u32 {
+    if rooms.len % 4 != 0 || out.len < 32 || owner >= 6 { return 0 }
+    let w = glyphs + size * 0.95
+    let h = size * 1.42
+    let xs: [f64; 4] = [x, x + w / 2.0 + 22.0 * s, x - w / 2.0 - 22.0 * s, x]
+    let ys: [f64; 4] = [y, y - 13.0 * s - h / 2.0, y - 13.0 * s - h / 2.0, y - 32.0 * s - h]
+    let best = 0u64
+    let least = std.f64.INFINITY
+    for i in 0..4 {
+        let lost = 0.0f64
+        for j in 0..(rooms.len / 4) {
+            lost += area(rooms, 4 * j, xs[i] - w / 2.0, ys[i], xs[i] + w / 2.0, ys[i] + h)
+        }
+        lost += i.to_f64() * h
+        if lost < least {
+            best = i
+            least = lost
+        }
+        if least == 0.0 { break }
+    }
+    let u = xs[best]
+    let v = ys[best]
+    out[0] = u - w / 2.0
+    out[1] = v
+    out[2] = u + w / 2.0
+    out[3] = v + h
+    let p = pen(mut out, 4, 2.0)
+    p = box_command(mut out, p, 10.0, out[0], v, w, h)
+    p = pen(mut out, p, size * 0.42)
+    p = ink(mut out, p, 3.0, 83.0 + owner.to_f64())
+    p = pair(mut out, p, 4.0, 1.0, size * 0.13)
+    p = box_command(mut out, p, 32.0, u, v + h * 0.53, size, 600.0)
+    p.to_u32() - 4 + 1
+}

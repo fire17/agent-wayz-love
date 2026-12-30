@@ -1,0 +1,64 @@
+namespace drive
+
+test "opposite wheel input cancels pending momentum, reduced motion drains immediately" {
+    let s = Vec.filled(18, 0.0f64)
+    assert gesture(mut s, 2, 1, 30.0, 50.0, 0.0, -100.0, 0.0, 0.0, 0.0) == 1
+    assert s[0] == 1.25 && s[3] == 1.0
+    assert gesture(mut s, 1, 0, 10.0, 12.0, -0.1, 10.0, 25.0, 0.0, 0.0) == 1
+    assert s[0] == -0.1 && s[3] == 0.0
+    assert motion(mut s, 1, 0.01, 0.0) == 2
+    assert s[0] == 0.0 && s[1] == 0.0 && s[2] == 0.0
+    assert s[15] == 10.0 && s[16] == 25.0
+    assert motion(mut s, 0, 0.01, 0.0) == 0
+}
+
+test "two fingers lock zoom on their previous midpoint and suppress a single click" {
+    let s = Vec.filled(18, 0.0f64)
+    assert gesture(mut s, 5, 0, 20.0, 20.0, 0.0, 0.0, 0.0, 0.0, 0.0) == 1
+    assert gesture(mut s, 10, 1, 23.0, 20.0, 0.0, 0.0, 0.0, 0.0, 1.0) == 0
+    assert gesture(mut s, 10, 1, 24.0, 20.0, 0.0, 0.0, 0.0, 0.0, 1.0) == 2
+    assert gesture(mut s, 6, 2, 60.0, 20.0, 40.0, 20.0, 20.0, 20.0, 25.0) == 1
+    assert s[4] == 30.0 && s[5] == 20.0 && s[14] == 2.0 && s[15] == 10.0
+    assert gesture(mut s, 7, 4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 45.0) == 1
+    assert s[8] == 0.0 && s[9] == 0.0
+    assert gesture(mut s, 9, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) == 1
+    assert gesture(mut s, 9, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) == 0
+}
+
+test "compressed time preserves duplicates at a single marker and inverts over long rests" {
+    let a = Vec.filled(15, 0.0f64)
+    a[1] = 5.0
+    a[2] = 5.0
+    a[3] = 175.0
+    assert timescale(mut a, 177.0, 2, 0.45) == 4
+    assert a[10] == 1.0 && a[11] == 2.0
+    for i in 0..178 {
+        let t = i.to_f64()
+        let x = project_time(a, 4, 2, t)
+        let back = project_time(a, 4, 3, x)
+        assert std.f64.abs(back - t) < 0.0000001
+    }
+}
+
+test "loop advances before returning live, skipping only wholly visible gap boundaries" {
+    let out: [f64; 1] = [0.0]
+    assert replay(mut out, 3, 25.0, 20.0, 40.0, 100.0, 10.0, 60.0) == 1 && out[0] == 25.0
+    assert replay(mut out, 3, 25.0, 20.0, 40.0, 100.0, 22.0, 60.0) == 3 && out[0] == 20.0
+    assert replay(mut out, 2, 25.0, 20.0, 40.0, 100.0, 22.0, 60.0) == 2 && out[0] == 59.25
+    assert replay(mut out, 0, 100.0, 20.0, 40.0, 100.0, 0.0, 0.0) == 4 && out[0] == 100.0
+    assert time_wheel(mut out, 1, 0.0, 20.0, 800.0, 10.0, 200.0) == 0
+    assert time_wheel(mut out, 2, 0.0, 20.0, 800.0, 10.0, 200.0) == 1 && out[0] == 15.0
+    assert tape_drag(3.0, 4.0, 1) == 1 && tape_drag(3.0, 4.0, 0) == 2
+}
+
+test "restored rows preserve cursor, void only clears approval and drops reset the history" {
+    assert event(23, 1, 5.0, 5.0, 9.0, 10.0) == 0
+    let placed = event(23, 129, 6.0, 5.0, 9.0, 10.0)
+    assert (placed & 512) != 0 && (placed & 131072) != 0 && (placed & 262144) != 0
+    let ops: [u8; 8] = [15, 16, 17, 19, 28, 18, 28, 22]
+    let out = Vec.filled(7, 0u32)
+    assert decisions(ops[0..5], mut out) == 1
+    assert out[1] == 2 && out[2] == 1 && out[3] == 0 && out[5] == 1
+    assert decisions(ops[0..7], mut out) == 1 && out[4] == 6
+    assert decisions(ops, mut out) == 1 && out[4] == 0 && out[5] == 0
+}

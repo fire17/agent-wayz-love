@@ -1,0 +1,109 @@
+/* The regular drive paints its seventh bird on the real flock canvas.
+   Vision has a separate surface, so it reuses the same drawing above that map. */
+#rainbow-guide-bird{
+ position:fixed;z-index:4;box-sizing:border-box;margin:0;display:block;
+ width:calc(var(--rwg-scale)*44px);height:calc(var(--rwg-scale)*41px);
+ transform:translate(-50%,calc(var(--rwg-scale)*-37px));border:0;border-radius:38%;
+ padding:0;background:none!important;overflow:visible;cursor:pointer;touch-action:manipulation;
+}
+#rainbow-guide-bird.rwg-vision{z-index:21}
+#rainbow-guide-bird[hidden],#rainbow-guide-bird canvas[hidden],#rainbow-guide-details:not([open]){display:none!important}
+#rainbow-guide-bird canvas{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#rainbow-guide-bird .rwg-label{
+ position:absolute;display:flex;flex-direction:column;gap:3px;align-items:start;justify-content:center;
+ top:48%;left:94%;transform:translateY(-15%);white-space:nowrap;background:white;color:#1b2c5b;
+ padding:9px 24px 9px 12px;border-radius:14px;border:1px solid #bfccea;
+ box-shadow:0 3px 9px #20386b26,0 1px 2px #1b224721;line-height:1.2;text-align:left;direction:ltr;
+}
+#rainbow-guide-bird .rwg-label:before{content:'';position:absolute;inset:0 auto 0 0;width:5px;background:linear-gradient(#ee5757,#fa942d,#f3c933,#25b882,#2e89ed,#8f5ae9);border-radius:13px 0 0 13px;clip-path:inset(5px 0 round 3px)}
+#rainbow-guide-bird .rwg-label:after{content:'';width:6px;height:6px;border:solid #4362b0;border-width:2px 2px 0 0;transform:rotate(45deg);position:absolute;right:11px}
+#rainbow-guide-bird strong{font-size:15px;font-weight:650}
+#rainbow-guide-bird .rwg-count{font-size:12px;font-weight:500;color:#375ca8}
+#rainbow-guide-bird:is(:hover,:focus-visible) .rwg-label{border-color:#2564e8;box-shadow:0 0 0 2px #fff,0 0 0 4px #376ff0}
+#rainbow-guide-bird:focus-visible{outline:3px solid #3167e2;outline-offset:2px}
+#rainbow-guide-bird.rwg-compact .rwg-label{left:50%;top:94%;transform:translateX(-50%);gap:1px;padding:5px 8px 5px 10px;border-radius:11px;align-items:center}
+#rainbow-guide-bird.rwg-compact .rwg-label:after{display:none}
+#rainbow-guide-bird.rwg-compact strong{font-size:13px}
+#rainbow-guide-bird.rwg-compact .rwg-count{font-size:11px}
+#rainbow-guide-details{
+ box-sizing:border-box;margin:auto;padding:0;width:min(456px,calc(100vw - 24px));
+ max-width:none;max-height:min(735px,calc(100dvh - 36px));color:var(--ink,#1b2c5b);
+ border:1px solid var(--line,#dce4ef);border-radius:22px;box-shadow:0 18px 64px #0f1f494d;
+ background:var(--panel,#fff);font-family:inherit;font-size:15px;line-height:1.4;
+ text-align:start;overflow:hidden;
+}
+#rainbow-guide-details[open]{display:flex;flex-direction:column}
+#rainbow-guide-details::backdrop{background:#172a5055}
+#rainbow-guide-details :is(h2,h3,p,ol){margin:0;font-family:inherit;line-height:1.42}
+#rainbow-guide-details :is(h2,h3,strong){font-weight:600}
+#rainbow-guide-details h2{font-size:19px;flex:1}
+#rainbow-guide-details h3{font-size:15px}
+#rainbow-guide-details p{font-size:14px}
+#rainbow-guide-details button{font:inherit;font-size:14px;font-weight:550;min-height:39px;padding:7px 12px;border:0;background:var(--tray,#eef4ff);color:var(--key,#195bc1);border-radius:11px;cursor:pointer}
+#rainbow-guide-details button:hover{filter:brightness(.94)}
+#rainbow-guide-details button:focus-visible{outline:3px solid #527afa;outline-offset:2px}
+#rainbow-guide-details .rwg-head{flex:none;display:flex;align-items:center;padding:13px 15px;gap:8px;border-bottom:1px solid var(--line,#dce4ef);border-image:linear-gradient(90deg,#ec535b,#f19334,#ecbf27,#28b77b,#2e88ed,#9162e6) 1;border-width:0 0 3px}
+#rainbow-guide-details #rwg-close{font-size:22px;line-height:1;min-width:39px;padding:4px}
+#rainbow-guide-details .rwg-body{display:grid;gap:15px;overflow-y:auto;overscroll-behavior:contain;padding:18px;overflow-wrap:anywhere}
+#rainbow-guide-details .rwg-score{display:grid;gap:2px}
+#rainbow-guide-details .rwg-score strong{font-size:21px}
+#rainbow-guide-details .rwg-score span,#rainbow-guide-details small{font-size:13px;color:var(--soft,#405580)}
+#rainbow-guide-details .rwg-next{background:var(--tray,#f0f4fb);border-radius:14px;display:grid;gap:7px;padding:15px}
+#rainbow-guide-details .rwg-next h3,#rainbow-guide-details .rwg-owner{color:var(--key,#195bc1);font-size:13px}
+#rainbow-guide-details .rwg-axis{font-weight:600}
+#rainbow-guide-details .rwg-actions{display:flex;flex-wrap:wrap;gap:9px}
+#rainbow-guide-details .rwg-actions button{flex:1 0 auto;min-height:44px}
+#rainbow-guide-details .rwg-actions .rwg-primary{background:var(--key,#2265df);color:var(--key-ink,#fff)}
+#rainbow-guide-details .rwg-last,#rainbow-guide-details .rwg-steps{display:grid;gap:7px}
+#rainbow-guide-details .rwg-steps{border-top:1px solid var(--line,#dce4ef);padding-top:13px}
+#rainbow-guide-details ol{padding-inline-start:20px;display:grid;gap:7px;font-size:14px}
+#rainbow-guide-details code{font-size:12.5px;background:var(--tray,#f0f4fb);padding:10px;border-radius:8px;user-select:all}
+@media(max-width:500px){
+ #rainbow-guide-details .rwg-head{padding:10px 12px}
+ #rainbow-guide-details h2{font-size:17px}
+ #rainbow-guide-details .rwg-body{padding:14px;gap:12px}
+ #rainbow-guide-details .rwg-score strong{font-size:19px}
+}
+body.av-away>#rainbow-guide-bird.rwg-vision{visibility:visible;pointer-events:auto}
+body:not(.av-away)>#rainbow-guide-bird.rwg-vision,
+body.av-away>#rainbow-guide-bird.rwg-drive{visibility:hidden;pointer-events:none}
+#rainbow-guide-bird.rwg-drive:not(.rwg-compact) .rwg-label{top:40%}
+#rainbow-guide-bird.rwg-compact .rwg-label{box-sizing:border-box;width:110px;padding-inline:4px}
+#rainbow-guide-bird.rwg-compact .rwg-count{font-size:10.7px;letter-spacing:-.27px}
+#rainbow-guide-details .rwg-bridge{
+ display:grid;gap:5px;border:1px solid var(--line,#dce4ef);border-radius:14px;padding:12px 14px;
+}
+#rainbow-guide-details .rwg-bridge-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#rainbow-guide-details .rwg-acked{font-size:12px;font-weight:600;color:#086348;background:#dff6ec;border-radius:7px;padding:3px 7px}
+#rainbow-guide-details .rwg-bridge-meta,#rainbow-guide-details .rwg-last time{color:var(--soft,#405580);font-size:13px}
+#rainbow-guide-details .rwg-bridge-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#rainbow-guide-details .rwg-receipt{font-family:ui-monospace,monospace;font-size:12px;user-select:all}
+#rainbow-guide-details .rwg-model-work{
+ display:grid;gap:5px;margin-top:5px;padding-top:10px;border-top:1px solid var(--line,#dce4ef)
+}
+#rainbow-guide-details .rwg-work-mode{font-size:12px;font-weight:600;color:#274688;background:#e6efff;border-radius:7px;padding:3px 7px}
+#rainbow-guide-details .rwg-model-work time{font-size:13px;color:var(--soft,#405580);justify-self:start}
+#rainbow-guide-details .rwg-model-work .rwg-bridge-meta span{white-space:nowrap}
+#rainbow-guide-details .rwg-gap{display:grid;gap:6px;padding:12px 14px;border:1px solid #ebcf9a;background:#fffbf1;border-radius:14px;color:#473714}
+#rainbow-guide-details .rwg-gap .rwg-receipt{justify-self:start;font-size:12px;color:#796033}
+#rainbow-guide-details .rwg-moments{list-style:none;padding:0;margin:3px 0;display:grid;gap:0}
+#rainbow-guide-details .rwg-moments li{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:11px;position:relative;padding-block:3px;padding-inline-start:16px}
+#rainbow-guide-details .rwg-moments li:before{content:"";position:absolute;inset-inline-start:3px;top:0;bottom:0;background:#dcc8a7;width:2px}
+#rainbow-guide-details .rwg-moments li:first-child:before{top:50%}
+#rainbow-guide-details .rwg-moments li:last-child:before{bottom:50%}
+#rainbow-guide-details .rwg-moments li:after{content:"";position:absolute;inset-inline-start:0;top:calc(50% - 4px);border-radius:50%;width:8px;height:8px;background:#ac6a07;box-shadow:0 0 0 2px #fffbf1}
+#rainbow-guide-details .rwg-moments time{font:600 13px/1.3 ui-monospace,monospace;font-variant-numeric:tabular-nums}
+#rainbow-guide-details .rwg-gap p{font-size:14px;line-height:1.45}
+#rainbow-guide-details .rwg-work-action{overflow-wrap:anywhere}
+
+#rainbow-guide-details .rwg-work-mode[data-mode="peer"]{color:#005945;background:#dcf6ea}
+#rainbow-guide-details .rwg-source{font-weight:600;font-size:14px}
+#rainbow-guide-details .rwg-source[data-mode="peer"]{color:#075f47}
+#rainbow-guide-details .rwg-source[data-mode="heartbeat"]{color:#26477e}
+#rainbow-guide-details .rwg-model-work p:has(time){font-size:13px;line-height:1.4}
+
+#rainbow-guide-details .rwg-host .rwg-bridge-head{flex-wrap:wrap;gap:6px}
+#rainbow-guide-details .rwg-host strong{font-size:14px;line-height:1.45;color:#774004}
+#rainbow-guide-details .rwg-past summary{padding:9px 2px;font-size:14px;font-weight:600;cursor:pointer;color:var(--key,#195bc1)}
+#rainbow-guide-details .rwg-past[open]{display:grid;gap:12px}
+#rainbow-guide-details .rwg-desktop .rwg-moments li{grid-template-columns:minmax(100px,auto) 1fr}

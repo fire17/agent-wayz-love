@@ -1,0 +1,203 @@
+namespace drive
+
+// Low level Canvas2D stream. Colors are palette offsets, paths are numeric
+// handles owned by the browser. A frame writes into reusable host storage.
+// Opcodes in order: alpha, begin, fill, stroke, arc, move, line, ellipse,
+// rectangle, roundrect, save, restore, translate, rotate, trace, dash,
+// fill style and label. A zero return rejects a malformed slice.
+// Written length is reported with one added, so empty streams are valid.
+priv fn pen(mut out: [f64], i: u64, op: f64) -> u64 { out[i] = op; i + 1 }
+
+priv fn ink(mut out: [f64], i: u64, op: f64, v: f64) -> u64 {
+    out[i] = op
+    out[i + 1] = v
+    i + 2
+}
+
+priv fn pair(mut out: [f64], i: u64, op: f64, a: f64, b: f64) -> u64 {
+    out[i] = op
+    out[i + 1] = a
+    out[i + 2] = b
+    i + 3
+}
+
+priv fn box_command(mut out: [f64], i: u64, op: f64, x: f64, y: f64, w: f64, h: f64) -> u64 {
+    out[i] = op
+    out[i + 1] = x
+    out[i + 2] = y
+    out[i + 3] = w
+    out[i + 4] = h
+    i + 5
+}
+
+priv fn circle(mut out: [f64], i: u64, x: f64, y: f64, r: f64, start: f64, end: f64) -> u64 {
+    let j = pen(mut out, i, 2.0)
+    let k = box_command(mut out, j, 5.0, x, y, r, start)
+    out[k] = end
+    k + 1
+}
+
+priv fn paint_cross(mut out: [f64], i: u64, x: f64, y: f64, size: f64, done: bool, tint: f64) -> u64 {
+    let p = pen(mut out, i, 2.0)
+    if done {
+        p = pair(mut out, p, 6.0, x - size * 0.55, y + size * 0.02)
+        p = pair(mut out, p, 7.0, x - size * 0.12, y + size * 0.42)
+        p = pair(mut out, p, 7.0, x + size * 0.6, y - size * 0.42)
+    } else {
+        let d = size * 0.4
+        p = pair(mut out, p, 6.0, x - d, y - d)
+        p = pair(mut out, p, 7.0, x + d, y + d)
+        p = pair(mut out, p, 6.0, x + d, y - d)
+        p = pair(mut out, p, 7.0, x - d, y + d)
+    }
+    pair(mut out, p, 4.0, tint, size * 0.34)
+}
+
+/// A waypoint uses twelve lanes: x/y, birth, fade, type (drive, block,
+/// arrive), since, progress, dream, destination, selected, label opacity,
+/// and a reserved slot. This emits the complete marker plus its sign.
+@export("wayz_markers")
+pub fn markers(stops: [f64], mut out: [f64], scale: f64, board: u32, night: u32) -> u32 {
+    let n = stops.len / 12
+    if stops.len != n * 12 || out.len < 96 * n || scale <= 0.0 { return 0 }
+    let size = bound(12.0 / scale, 13.0, 25.0)
+    let p = 0u64
+    for i in 0..n {
+        let k = i * 12
+        let born = stops[k + 2]
+        if born <= 0.0 { continue }
+        let x = stops[k]
+        let y = stops[k + 1]
+        let alpha = stops[k + 3]
+        let driving = stops[k + 4] == 1.0
+        let blocked = stops[k + 4] == 2.0
+        let done = stops[k + 4] == 3.0
+        let age = stops[k + 5]
+        let end = stops[k + 8] != 0.0
+        let radius = (if end { 25.0 } else { 16.0 }) * born
+        let pop = if done && age < 0.5 { 1.0 + std.f64.sin(age / 0.5 * std.f64.PI) * 0.32 } else { 1.0 }
+        p = ink(mut out, p, 1.0, alpha)
+        if board != 0 && scale < 0.18 {
+            let dot = std.f64.max(radius, std.f64.min(2.9 / scale, 55.0)) * pop
+            let tint = if done { 2.0 } else if blocked { 3.0 } else if driving { 4.0 } else { 5.0 }
+            p = circle(mut out, p, x, y, dot, 0.0, 7.0)
+            p = ink(mut out, p, 3.0, tint)
+            p = pair(mut out, p, 4.0, 30.0, 0.85 / scale)
+            p = ink(mut out, p, 1.0, 1.0)
+            continue
+        }
+        p = pen(mut out, p, 2.0)
+        p = box_command(mut out, p, 8.0, x, y + radius * 0.9, radius * 0.95, radius * 0.4)
+        p = ink(mut out, p, 3.0, 6.0)
+        let fill = if done { 2.0 } else if blocked { 3.0 } else { 1.0 }
+        let rim = if done { 7.0 } else if blocked { 8.0 } else if stops[k + 7] >= 1.0 { 9.0 } else { 10.0 }
+        p = circle(mut out, p, x, y, radius * pop, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, fill)
+        p = pair(mut out, p, 4.0, rim, 4.5)
+        if driving {
+            let start = -std.f64.PI / 2.0
+            p = circle(mut out, p, x, y, radius, start, start + stops[k + 6] * std.f64.PI * 2.0)
+            p = pair(mut out, p, 4.0, 2.0, 5.0)
+        }
+        if done || blocked {
+            p = paint_cross(mut out, p, x, y, radius * 0.8, done, 1.0)
+        } else if end {
+            p = ink(mut out, p, 17.0, 11.0)
+            for a in 0..3 {
+                for b in 0..3 {
+                    if (a + b) % 2 == 0 {
+                        p = box_command(mut out, p, 9.0, x - 10.5 + a.to_f64() * 7.0, y - 10.5 + b.to_f64() * 7.0, 7.0, 7.0)
+                    }
+                }
+            }
+        }
+        if stops[k + 9] != 0.0 {
+            p = circle(mut out, p, x, y, radius + 7.0, 0.0, 7.0)
+            p = pair(mut out, p, 4.0, 12.0, 4.0)
+        }
+        if scale > 0.3 || end {
+            let color = if night != 0 { if done { 13.0 } else { 14.0 } } else if done { 15.0 } else { 16.0 }
+            out[p] = 18.0
+            out[p + 1] = i.to_f64()
+            out[p + 2] = radius + 3.0
+            out[p + 3] = if end { size * 1.12 } else { size }
+            out[p + 4] = if end { 700.0 } else { 600.0 }
+            out[p + 5] = color
+            out[p + 6] = 150.0 * std.f64.max(1.0, size / 17.0)
+            out[p + 7] = if night != 0 { 17.0 } else { 18.0 }
+            out[p + 8] = alpha * born * stops[k + 10]
+            p += 9
+        }
+        p = ink(mut out, p, 1.0, 1.0)
+    }
+    p.to_u32() + 1
+}
+
+/// A crossing is aligned with the tangent at 62 percent of the road.
+priv fn barrier(mut out: [f64], i: u64, x: f64, y: f64, angle: f64) -> u64 {
+    let p = pen(mut out, i, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    p = ink(mut out, p, 14.0, angle + std.f64.PI / 2.0)
+    p = pen(mut out, p, 2.0)
+    p = box_command(mut out, p, 10.0, -17.0, -6.0, 34.0, 12.0)
+    out[p] = 3.0
+    p = ink(mut out, p + 1, 3.0, 1.0)
+    for j in 0..4 {
+        let a = (j.to_f64() - 1.0) * 11.0
+        p = pen(mut out, p, 2.0)
+        p = pair(mut out, p, 6.0, a - 8.0, 6.0)
+        p = pair(mut out, p, 7.0, a - 2.0, -6.0)
+        p = pair(mut out, p, 7.0, a + 4.0, -6.0)
+        p = pair(mut out, p, 7.0, a - 2.0, 6.0)
+        p = ink(mut out, p, 3.0, 3.0)
+    }
+    pen(mut out, p, 12.0)
+}
+
+/// Generate all road layers in painter's order from one table of visible
+/// segments. A path may be an option, blocked, partially built or a preview.
+@export("wayz_paint_roads")
+pub fn paint_roads(input: [f64], mut out: [f64], scale: f64, board: u32, night: u32) -> u32 {
+    let n = input.len / 9
+    if input.len != 9 * n || out.len < 112 * n + 4 || scale <= 0.0 { return 0 }
+    let thickness = if board != 0 { std.f64.max(1.0, 0.26 / scale) } else { 1.0 }
+    let p = 0u64
+    for pass in 0..6 {
+        if pass == 2 { p = ink(mut out, p, 16.0, 1.0) }
+        for i in 0..n {
+            let k = i * 9
+            let way = input[k] != 0.0
+            let amount = input[k + 1]
+            let color = 1.0f64
+            let width = 0.0f64
+            if pass == 0 {
+                color = if night != 0 { 19.0 } else if way { 20.0 } else { 21.0 }
+                width = (if way { 14.0 } else { 23.0 }) * thickness
+            } else if pass == 1 {
+                color = if night != 0 { 22.0 } else if way { 23.0 } else { 24.0 }
+                width = (if way { 10.0 } else { 18.0 }) * thickness
+            } else if pass == 2 {
+                if way { continue }
+                color = if night != 0 { 25.0 } else { 26.0 }
+                width = 2.0
+            } else if pass == 3 {
+                amount = input[k + 2]
+                if amount <= 0.0 { continue }
+                color = if way { 27.0 } else { 28.0 }
+                width = if way { 8.0 } else { 14.0 }
+            } else if pass == 4 {
+                amount = input[k + 3]
+                if amount <= 0.0 { continue }
+                color = if input[k + 4] != 0.0 { 3.0 } else if night != 0 { 29.0 } else { 2.0 }
+                width = 14.0 * thickness
+            } else {
+                if input[k + 5] != 0.0 { p = barrier(mut out, p, input[k + 6], input[k + 7], input[k + 8]) }
+                continue
+            }
+            p = pair(mut out, p, 15.0, i.to_f64(), amount)
+            p = pair(mut out, p, 4.0, color, width)
+        }
+        if pass == 2 { p = ink(mut out, p, 16.0, 0.0) }
+    }
+    p.to_u32() + 1
+}

@@ -1,0 +1,163 @@
+namespace drive
+
+// Palette 130..134 is supplied by the active look and a traveller's
+// current tier. This preserves custom theme colors through form changes.
+priv fn body_segment(mut out: [f64], cursor: u64, x: f64, rx: f64, ry: f64, tint: f64) -> u64 {
+    let p = pen(mut out, cursor, 2.0)
+    p = box_command(mut out, p, 8.0, x, 0.0, rx, ry)
+    ink(mut out, p, 3.0, tint)
+}
+
+/// Six alternating legs, antennae and the optional load. Paused drivers
+/// retain the individual phase stored with their seed.
+@export("wayz_ant")
+pub fn ant_driver(mut out: [f64], x: f64, y: f64, angle: f64, scale: f64, seed: f64, time: f64, still: u32, cargo: u32) -> u32 {
+    if out.len < 160 { return 0 }
+    let s = scale * 0.92
+    let clock = if still != 0 { seed } else { time * 16.0 + seed }
+    let p = pen(mut out, 0, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    p = ink(mut out, p, 14.0, angle)
+    p = pen(mut out, p, 37.0)
+    for leg in 0..6 {
+        let i = leg % 3
+        let shift = i.to_f64() - 1.0
+        let u = shift * 3.0
+        let side = if leg < 3 { -1.0 } else { 1.0 }
+        let phase = clock + (if i == 1 { std.f64.PI } else { 0.0 }) + (if leg >= 3 { std.f64.PI } else { 0.0 })
+        let step = std.f64.sin(phase) * 2.6 * s
+        let reach = shift * 4.6 * s
+        p = pen(mut out, p, 2.0)
+        p = pair(mut out, p, 6.0, u * s, side * 1.5 * s)
+        p = pair(mut out, p, 7.0, u * s + reach * 0.5 + step * 0.4, side * 6.0 * s)
+        p = pair(mut out, p, 7.0, u * s + reach + step, side * 9.4 * s)
+        p = pair(mut out, p, 4.0, 130.0, 1.5 * s)
+    }
+    p = pen(mut out, p, 2.0)
+    p = pair(mut out, p, 6.0, 9.5 * s, -1.5 * s)
+    p = box_command(mut out, p, 23.0, 13.0 * s, -5.0 * s, 15.5 * s, (-5.0 + std.f64.sin(clock * 0.5)) * s)
+    p = pair(mut out, p, 6.0, 9.5 * s, 1.5 * s)
+    p = box_command(mut out, p, 23.0, 13.0 * s, 5.0 * s, 15.5 * s, (5.0 + std.f64.cos(clock * 0.5)) * s)
+    p = pair(mut out, p, 4.0, 130.0, 1.5 * s)
+    p = body_segment(mut out, p, -9.0 * s, 6.4 * s, 4.7 * s, 130.0)
+    p = body_segment(mut out, p, 0.0, 3.8 * s, 2.7 * s, 130.0)
+    p = body_segment(mut out, p, 7.0 * s, 3.7 * s, 3.3 * s, 130.0)
+    p = body_segment(mut out, p, -9.0 * s, 3.9 * s, 2.5 * s, 131.0)
+    if cargo != 0 {
+        p = circle(mut out, p, 13.0 * s, 0.0, 3.4 * s, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 132.0)
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+/// Keep trail sampling and projection together. The browser receives one
+/// batch instead of 27 calls to Road.point and 27 temporary vectors.
+@export("wayz_light")
+pub fn light_driver(line: [f64], mut out: [f64], scale: f64, progress: f64, time: f64, seed: f64) -> u32 {
+    if line.len < 6 || line.len % 3 != 0 || out.len < 300 { return 0 }
+    let length = if line[line.len - 1] > 0.0 { line[line.len - 1] } else { 1.0 }
+    let pos: [f64; 4] = [0.0; 4]
+    let p = pen(mut out, 0, 11.0)
+    let step = 220.0 / std.f64.max(120.0, length)
+    for j in 0..27 {
+        let i = 26.0 - j.to_f64()
+        let back = progress - i * 0.011 * step * 2.2
+        if back < 0.0 { continue }
+        offset_position(line, mut pos, back, length)
+        let delta = std.f64.sin(i * 2.4 + time * 9.0 + seed) * i * 0.16 * scale
+        let radius = std.f64.max(0.6, (5.2 - i * 0.17) * scale)
+        p = ink(mut out, p, 1.0, (1.0 - i / 27.0) * 0.85)
+        p = circle(mut out, p, pos[0] + pos[2] * delta, pos[1] + pos[3] * delta, radius, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, if i < 3.0 { 130.0 } else { 131.0 })
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+/// Driver state above its head: 1 sleeping, 2 waiting, 3 asking for help.
+/// Jammed agents use the same traffic badge as a blocked road.
+@export("wayz_mood")
+pub fn driver_mood(mut out: [f64], x: f64, y: f64, scale: f64, time: f64, state: u32) -> u32 {
+    if out.len < 80 { return 0 }
+    let p = pen(mut out, 0, 11.0)
+    p = pen(mut out, p, 41.0)
+    if state == 1 {
+        for i in 0..3 {
+            let u = (time * 0.33 + i.to_f64() / 3.0) % 1.0
+            let size = (7.0 + u * 9.0) * scale
+            let px = x + (10.0 + u * 17.0 + std.f64.sin(u * 7.0) * 3.0) * scale
+            let py = y - (30.0 + u * 34.0) * scale
+            p = ink(mut out, p, 1.0, std.f64.sin(u * std.f64.PI))
+            p = box_command(mut out, p, 42.0, 0.0, px, py, size)
+            p = pen(mut out, p, size * 0.28)
+            p = pen(mut out, p, 133.0)
+        }
+    } else if state == 2 {
+        let q = std.f64.floor(time / 2.4) % 2.0
+        let turn = 1.0 - bound((time % 2.4 - 1.9) / 0.5, 0.0, 1.0)
+        let ease = 1.0 - turn * turn * turn * turn
+        let h = 8.5 * scale
+        p = pair(mut out, p, 13.0, x + 15.0 * scale, y - 36.0 * scale)
+        p = circle(mut out, p, 0.0, 0.0, 11.5 * scale, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 1.0)
+        p = pair(mut out, p, 4.0, 133.0, 1.8 * scale)
+        p = ink(mut out, p, 14.0, (q + ease) * std.f64.PI)
+        p = pen(mut out, p, 2.0)
+        p = pair(mut out, p, 6.0, -h * 0.6, -h * 0.75)
+        p = pair(mut out, p, 7.0, h * 0.6, -h * 0.75)
+        p = pair(mut out, p, 7.0, -h * 0.6, h * 0.75)
+        p = pair(mut out, p, 7.0, h * 0.6, h * 0.75)
+        p = pen(mut out, p, 24.0)
+        p = ink(mut out, p, 3.0, 134.0)
+        p = pair(mut out, p, 4.0, 133.0, 1.8 * scale)
+    } else if state == 3 {
+        let jump = std.f64.abs(std.f64.sin(time * 3.0)) * 4.0 * scale
+        p = pair(mut out, p, 13.0, x + 14.0 * scale, y - 36.0 * scale - jump)
+        p = circle(mut out, p, 0.0, 0.0, 11.0 * scale, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 3.0)
+        p = pair(mut out, p, 4.0, 1.0, 2.0 * scale)
+        p = box_command(mut out, p, 42.0, 1.0, 0.0, scale, 15.0 * scale)
+        p = pen(mut out, p, 0.0)
+        p = pen(mut out, p, 1.0)
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+
+/// Guide pose and ground projection. Each guide has its own clock offset.
+/// First three words are animation parameters consumed by the vector art.
+@export("wayz_guide")
+pub fn guide_pose(mut out: [f64], kind: u32, x: f64, y: f64, scale: f64, time: f64,
+                  busy: u32, flying: u32, angle: f64) -> u32 {
+    if out.len < 64 || kind > 5 { return 0 }
+    let clock = time + kind.to_f64() * 1.7
+    let beat = std.f64.sin(clock * (if flying != 0 { 17.0 } else { 13.0 }))
+    let lift = if flying != 0 { 12.0 + std.f64.sin(clock * 4.0) * 1.2 }
+               else if busy != 0 && kind == 2 { 3.0 + beat * 0.7 } else { 0.0 }
+    out[0] = clock
+    out[1] = beat
+    out[2] = if busy == 0 && std.f64.sin(clock * 1.5) > 0.985 { 1.0 } else { 0.0 }
+    let p = pen(mut out, 3, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    p = pair(mut out, p, 20.0, scale, scale)
+    p = pen(mut out, p, 2.0)
+    p = box_command(mut out, p, 8.0, 0.0, 0.6, 9.5 - lift * 0.3, 2.6 - lift * 0.08)
+    p = ink(mut out, p, 3.0, 120.0)
+    if std.f64.cos(angle) < -0.2 { p = pair(mut out, p, 20.0, -1.0, 1.0) }
+    p = pair(mut out, p, 13.0, 0.0, -lift)
+    if flying != 0 {
+        p = pair(mut out, p, 13.0, 0.0, -12.0)
+        p = ink(mut out, p, 14.0, if kind == 2 { 0.1 } else { 0.16 })
+        p = pair(mut out, p, 13.0, 0.0, 12.0)
+    } else {
+        let breath = 1.0 + std.f64.sin(clock * 2.2) * 0.012
+        p = pair(mut out, p, 20.0, 2.0 - breath, breath)
+    }
+    if kind == 0 { p = ink(mut out, p, 43.0, 6.0) }
+    p = ink(mut out, p, 43.0, kind.to_f64())
+    if kind == 4 { p = ink(mut out, p, 43.0, 7.0) }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() - 3 + 1
+}

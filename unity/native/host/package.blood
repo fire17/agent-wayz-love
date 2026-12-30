@@ -1,0 +1,7 @@
+Package {
+    name: "host"
+    entry: "host.main"
+    src: "."
+    caps: [.Stdio, .Env, .Net, .Clock, .Fs, .Random]
+    ffi: Ffi { symbols: ["clock", "GetProcessTimes"] }
+}

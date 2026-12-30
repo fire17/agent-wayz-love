@@ -1,0 +1,144 @@
+namespace drive
+
+// Crew columns store (timestamp, kind) pairs in observed order, not sorted
+// order. Restored sessions may contain old timestamps after newer rows.
+@export("wayz_presence")
+pub fn presence(records: [f64], now: f64, closed: u32) -> u32 {
+    let i = records.len / 2
+    let end = now
+    while i > 0 {
+        i -= 1
+        let at = records[2 * i]
+        if at <= now {
+            if closed == 0 || (records[2 * i + 1] == 2.0 && end - at >= 10.0) { return i.to_u32() + 1 }
+        }
+        end = std.f64.min(now, at)
+    }
+    0
+}
+
+/// Seconds held by a user request plus each non-working state clipped to the
+/// caller interval. Overlapping causes accumulate in the original event order.
+@export("wayz_paused")
+pub fn paused(records: [f64], halts: [f64], start: f64, finish: f64) -> f64 {
+    let total = 0.0f64
+    for at in halts {
+        if at > start { total += std.f64.clamp(finish - at, 0.0, 3.2) }
+    }
+    let count = records.len / 2
+    for i in 0..count {
+        if records[i * 2 + 1] == 1.0 { continue }
+        let a = std.f64.max(start, records[i * 2])
+        let b = if i + 1 < count { std.f64.min(finish, records[i * 2 + 2]) } else { finish }
+        if b > a { total += b - a }
+    }
+    total
+}
+
+/// Resolve every driver and resting position in one pass over the stops.
+/// The last active stop wins ties. The first completed stop wins rest ties.
+/// Input is a series of trip counts followed by (time, owner, op, has text).
+/// Output per agent is stop+1, sample+1, rest+1, at, arrival, wait, text flag.
+@export("wayz_crew")
+pub fn crew(trips: [f64], now: f64, mut positions: [f64]) -> u32 {
+    if positions.len % 7 != 0 { return 0 }
+    for i in 0..positions.len {
+        positions[i] = if i % 7 == 4 { -1.0 } else { 0.0 }
+    }
+    let at = 0u64
+    let stop = 0u64
+    while at < trips.len {
+        stop += 1
+        let count = trips[at]
+        at += 1
+        if !(count >= 0.0 && count <= ((trips.len - at) / 4).to_f64()) { return 0 }
+        let n = count.to_u64()
+        let i = n
+        while i > 0 {
+            i -= 1
+            let p = at + i * 4
+            let t = trips[p]
+            if t > now { continue }
+            let agent = trips[p + 1]
+            if !(agent >= 0.0 && agent < (positions.len / 7).to_f64()) { break }
+            let k = agent.to_u64() * 7
+            let op = trips[p + 2]
+            if op == 7.0 && t > positions[k + 4] {
+                positions[k + 2] = stop.to_f64()
+                positions[k + 4] = t
+            }
+            if op >= 4.0 && op <= 6.0 && t >= positions[k + 3] {
+                positions[k] = stop.to_f64()
+                positions[k + 1] = (i + 1).to_f64()
+                positions[k + 3] = t
+                positions[k + 5] = if op == 6.0 { 1.0 } else { 0.0 }
+                positions[k + 6] = trips[p + 3]
+            }
+            break
+        }
+        at += n * 4
+    }
+    1
+}
+
+/// Pick the visible message and state at the playhead. Indices retain the
+/// original event text and context in the host for Unicode and accessibility.
+@export("wayz_caption")
+pub fn caption(notes: [f64], status: [f64], now: f64, t: f64, start: f64, clock: f64, until: f64, since: f64, flags: u32, mut out: [u32]) -> u32 {
+    if status.len != 7 || out.len != 6 { return 0 }
+    for j in 0..6 { out[j] = 0 }
+    let step = status[6] != 0.0
+    let waiting = status[5] != 0.0
+    let live = (flags & 1) != 0
+    let busy = (flags & 2) != 0 && std.f64.abs(now - start - t) < 5.0
+    let muting = (flags & 4) != 0
+    let i = notes.len / 2
+    let found = false
+    let have = step
+    while i > 0 {
+        i -= 1
+        let at = notes[i * 2]
+        if at > t { continue }
+        let kind = notes[i * 2 + 1].to_u32()
+        if !found {
+            found = true
+            if (!step || !live) && (kind & 1) != 0 && at > status[3] {
+                out[0] = i.to_u32() + 1
+                out[1] = i.to_u32() + 1
+                out[2] = 1
+                have = (kind & 2) != 0
+            }
+        }
+        if have { break }
+        if (kind & 2) != 0 { out[0] = i.to_u32() + 1; break }
+    }
+    if muting {
+        out[2] = 0
+        out[3] = 1
+        return 1
+    }
+    if waiting || !live || !busy { return 1 }
+    if step { out[4] = 1 }
+    if (flags & 8) == 0 || !(clock <= now + 5.0 && now < until) { return 1 }
+    out[2] = 1
+    if (flags & 16) != 0 && now - since < 120.0 { out[5] = 1 }
+    if step && ((flags & 32) != 0 || (out[5] != 0 && (flags & 64) != 0)) { return 1 }
+    if step && (flags & 64) != 0 { out[4] = 2; return 1 }
+    out[4] = 3
+    if (flags & 128) != 0 && now - clock >= 60.0 { out[4] = 4 }
+    1
+}
+
+/// Classify one waypoint in the agent card. A declined stop remains visible
+/// even when a previous action also puts it in a historical bucket.
+@export("wayz_assignment")
+pub fn assignment(op: u32, flags: u32) -> u32 {
+    let rejected = (flags & 1) != 0 && op != 7
+    let bit: u32 = if rejected { 64 } else { 0 }
+    if op >= 4 && op <= 6 { return bit | 1 }
+    if op == 7 { return 16 }
+    if op == 8 { return bit | 32 }
+    if (op != 0 && op != 9) || rejected { return bit }
+    if (flags & 2) == 0 { return 8 }
+    if (flags & 4) != 0 { 4 } else { 2 }
+}

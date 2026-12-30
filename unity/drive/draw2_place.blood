@@ -1,0 +1,118 @@
+namespace drive
+
+// Bind each visible sign to its hit target and a label exclusion rectangle.
+// A gate's origin is a point along its road. Other signs use world origins.
+priv fn roadside_item(mut out: [f64], p: u64, stop: u64, kind: f64, x: f64, y: f64, fraction: f64,
+                      half: f64, height: f64, scale: f64) -> u64 {
+    out[p] = stop.to_f64()
+    out[p + 1] = kind
+    out[p + 2] = x
+    out[p + 3] = y
+    out[p + 4] = fraction
+    out[p + 5] = half * scale
+    out[p + 6] = height * scale
+    out[p + 7] = 3.0 * scale
+    out[p + 8] = height * scale * 0.5
+    out[p + 9] = std.f64.max(half, height * 0.55) * scale
+    p + 10
+}
+
+/// Row layout is position, gate length, end flag, one-way, arrived,
+/// question, answer, age, selected, upgraded, spare.
+@export("wayz_sign_layout")
+pub fn sign_layout(rows: [f64], mut out: [f64], radii: [f64], scale: f64, width: f64, foot: f64, beside: u32, nest: u32) -> u32 {
+    let n = rows.len / 12
+    if n * 12 != rows.len || out.len < n * 20 || radii.len < 4 { return 0 }
+    let q = scale * 0.6
+    let p = 0u64
+    for i in 0..n {
+        let j = 12 * i
+        let x = rows[j]
+        let y = rows[j + 1]
+        let k = if rows[j + 3] != 0.0 { 2u64 } else { 0u64 }
+        let rx = radii[k]
+        let ry = radii[k + 1]
+        let arrived = rows[j + 5] != 0.0
+        if rows[j + 4] != 0.0 && !arrived {
+            let reach = if nest != 0 { ry } else { rx }
+            let at = std.f64.max(0.12, 1.0 - (reach + 20.0 * q) / rows[j + 2])
+            p = roadside_item(mut out, p, i, 0.0, 0.0, width * 0.3, at, 18.0, 46.0, q)
+        }
+        if rows[j + 6] != 0.0 || (rows[j + 7] != 0.0 && (rows[j + 8] < 60.0 || rows[j + 9] != 0.0)) {
+            let u = x + (if beside != 0 { rx + 15.0 * q } else { rx * 0.74 })
+            let v = y + (if beside != 0 { foot } else { -ry * 0.35 })
+            p = roadside_item(mut out, p, i, 1.0, u, v, 0.0, 19.0, 45.0, q)
+        }
+        if arrived && rows[j + 10] != 0.0 {
+            let u = x - rx * (if beside != 0 { 0.95 } else { 0.82 })
+            let v = y - ry * (if beside != 0 { 0.95 } else { 0.7 }) + 8.0 * q
+            p = roadside_item(mut out, p, i, 2.0, u, v, 0.0, 12.0, 20.0, q)
+        }
+    }
+    p.to_u32() + 1
+}
+
+// The five lanes of radii are the frame's standard and terminal radii,
+// then the baseline size. A zero source or target represents the map start.
+priv fn margin(radii: [f64], code: u32, nest: bool, extra: f64) -> f64 {
+    if code == 0 { return 0.0 }
+    let i = if code == 2 { 2u64 } else { 0u64 }
+    if nest { radii[i + 1] + extra } else { radii[i] }
+}
+
+@export("wayz_lane_bounds")
+pub fn strip_bounds(radii: [f64], mut out: [f64], source: u32, dest: u32, nest: u32, reached: u32, length: f64, scale: f64, width: f64) -> u32 {
+    if radii.len < 4 || out.len < 7 || length <= 0.0 { return 0 }
+    if reached != 0 {
+        out[0] = margin(radii, source, nest != 0, 4.0) / length
+        out[1] = 1.0 - margin(radii, dest, nest != 0, 4.0) / length
+        out[2] = scale * 0.5
+        out[3] = width
+        return 1
+    }
+    let gap = margin(radii, dest, nest != 0, 0.0) + 6.0 * scale
+    let end = bound(1.0 - gap / length, 0.3, 1.0)
+    let start = std.f64.max(0.0, end - 190.0 * scale / length)
+    out[0] = start
+    out[1] = end
+    out[2] = scale * 0.62
+    out[3] = width * 0.82
+    out[4] = start + (end - start) * 0.34
+    out[5] = width * 0.5 + 13.0 * (scale * 0.6)
+    out[6] = scale * 0.6 * 1.1
+    2
+}
+
+/// Update the safety margins above stationary travellers. A newly visible
+/// traveller has no previous location and must remain unreserved.
+@export("wayz_marker_anchor")
+pub fn standing_boxes(mut out: [f64], x: f64, y: f64, prev_x: f64, prev_y: f64, scale: f64, zoom: f64) -> u32 {
+    if out.len < 8 || zoom <= 0.0 { return 0 }
+    if path_distance(x - prev_x, y - prev_y) >= 0.5 * scale { return 0 }
+    out[0] = x - 17.0 * scale
+    out[1] = y - 46.0 * scale
+    out[2] = x + 17.0 * scale
+    out[3] = y - 2.0 * scale
+    out[4] = x - 6.0 * scale
+    out[5] = y - 46.0 * scale - 100.0 / zoom
+    out[6] = x + 6.0 * scale
+    out[7] = y - 46.0 * scale
+    1
+}
+
+/// Move the driver towards a new assignment with slower travel for large
+/// jumps and a quick settling phase around its actual work.
+@export("wayz_flight")
+pub fn driver_flight(mut out: [f64], x: f64, y: f64, tx: f64, ty: f64, dt: f64) -> u32 {
+    if out.len < 4 { return 0 }
+    let dx = tx - x
+    let dy = ty - y
+    let distance = path_distance(dx, dy)
+    let rate = if distance > 60.0 { 2.6 } else { 7.0 }
+    let phase = 1.0 - std.f64.exp(-dt * rate)
+    out[0] = x + dx * phase
+    out[1] = y + dy * phase
+    out[2] = distance
+    out[3] = if distance > 3.0 { 1.0 } else { 0.0 }
+    1
+}

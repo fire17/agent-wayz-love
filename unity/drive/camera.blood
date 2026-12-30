@@ -1,0 +1,49 @@
+namespace drive
+
+priv fn bound(value: f64, lo: f64, hi: f64) -> f64 {
+    if value < lo { lo } else if value > hi { hi } else { value }
+}
+
+/// Transform one coordinate in either direction. Inputs are CSS pixels.
+@export("wayz_axis")
+pub fn axis(inverse: u32, origin: f64, span: f64, center: f64, scale: f64, point: f64) -> f64 {
+    if inverse == 0 {
+        origin + span / 2.0 + (point - center) * scale
+    } else {
+        center + (point - origin - span / 2.0) / scale
+    }
+}
+
+/// Frame is camera x/y/scale, viewport x/y/width/height, target x/y/width/height.
+/// Return the target deltas as well, for the host's screen-distance metric.
+@export("wayz_camera")
+pub fn camera(mut frame: [f64], wheel: u32, factor: f64, jump: u32) -> u32 {
+    if frame.len != 14 || frame[2] <= 0.0 { return 0 }
+    let old = frame[2]
+    if wheel != 0 {
+        let scale = bound(old * factor, 0.002, 3.2)
+        for i in 0..2 {
+            let a = axis(1, frame[3 + i], frame[5 + i], frame[i], old, frame[7 + i])
+            let b = axis(1, frame[3 + i], frame[5 + i], frame[i], scale, frame[7 + i])
+            frame[i] += a - b
+        }
+        frame[2] = scale
+        return 1
+    }
+    let width = if frame[9] == 0.0 { 1.0 } else { frame[9] }
+    let height = if frame[10] == 0.0 { 1.0 } else { frame[10] }
+    let fit_x = frame[5] / width
+    let fit_y = frame[6] / height
+    let goal = bound(if fit_x < fit_y { fit_x } else { fit_y }, 0.004, 2.0)
+    let ease = if jump != 0 { 1.0 } else { 1.0 - std.f64.exp(-factor * 2.6) }
+    let scale = old + (goal - old) * ease
+    let left = (1.0 - ease) * bound(old / scale, 0.0, 1.0)
+    for i in 0..2 {
+        let target = frame[7 + i] + frame[9 + i] / 2.0
+        frame[11 + i] = target - frame[i]
+        frame[i] = target + (frame[i] - target) * left
+    }
+    frame[13] = goal - old
+    frame[2] = scale
+    1
+}

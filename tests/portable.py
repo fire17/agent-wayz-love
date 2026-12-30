@@ -1,0 +1,55 @@
+"""No desktop services, credentials, session files, or global wayz installation."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+class Drive(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="Wayz test ")
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        self.mid = self.run_cli("init", text="Deliver a sample.")
+        self.assertRegex(self.mid, r"^own-[a-f0-9]{20}$")
+
+    def run_cli(self, *args, text="", ok=True):
+        job = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "wayz.py"), *args],
+            input=text, capture_output=True, encoding="utf-8", cwd=self.home, timeout=45,
+            env=dict(os.environ,AGENTWAYZ_HOME=str(self.home)))
+        self.assertEqual(job.returncode == 0, ok, job.stderr + job.stdout)
+        return job.stdout.strip()
+
+    def test_route(self):
+        mid = self.mid
+        sync = self.run_cli("sync", mid)
+        pid = re.search(r"(r\d+) open", sync)[1]
+        self.run_cli("inbox",mid,"--check")  # a single task can stand alone
+        self.run_cli("op",mid,"-",text='{"op":"area","id":"ship","title":"Delivery"}\n'
+            '{"op":"change","id":"'+pid+'","in":"ship","title":"Launch offline","said":[1],"done":"Local map loads"}\n')
+        self.run_cli("drive",mid,pid)
+        self.run_cli("step",mid,pid,"Testing map")
+        self.run_cli("arrive",mid,pid,"Local map loaded")
+        self.run_cli("inbox",mid,"--check")
+        self.assertIn("Launch offline",self.run_cli("sync",mid))
+        self.run_cli("guide",mid)
+        self.run_cli("update",mid,"-",text="Add a second task.")
+        self.run_cli("inbox",mid,"--check",ok=False)
+        self.run_cli("open","../escape",ok=False)
+
+    def test_concurrent_updates(self):
+        def post(i):
+            self.run_cli("update",self.mid,"-","--request-id","try-"+str(i),text=f"נסיעה {i} 🚲")
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(post,[1,1,2,3]))
+        rows = self.run_cli("phrases",self.mid)
+        for i in (1,2,3):
+            self.assertEqual(rows.count(f"נסיעה {i}"),1,rows)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

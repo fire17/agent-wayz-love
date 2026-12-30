@@ -1,0 +1,74 @@
+namespace host
+
+pub fn valid_mid(mid: str) -> bool {
+    if mid.len() != 24 || !mid.starts_with("own-") { return false }
+    for i in 4..24 { if !std.enc.is_lower_hex_byte(mid.byte(i)) { return false } }
+    true
+}
+
+pub fn port(text: str) -> u16 {
+    let n = std.num.parse_u64(text) ?? 0
+    if n > 65535 { 0 } else { n.to_u16() }
+}
+
+pub fn binding(home: str) -> str needs { std.sys.Fs } {
+    let path = home.clone()
+    path.push("/follow.json")
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, 4_000_000) catch { std.sys.IoError { .. } => return "" }
+    data.to_str() ?? ""
+}
+
+pub fn field(text: str, name: str) -> str {
+    let view: [u8] = text
+    std.json.Cursor.new(view).str_or(name, "") ?? ""
+}
+
+// The Windows host accepts local, drive-qualified roots only. In particular,
+// do not resolve a drive-relative path using a per-process working directory.
+pub fn local_root(path: str) -> bool {
+    let os_path = std.path.OsPath.from_str(path)
+    if os_path.has_nul() || !os_path.is_absolute() { return false }
+    if std.os.target() is .Windows { return path.len() >= 3 && path.byte(1) == ':' }
+    true
+}
+
+pub fn start(args: Vec<str>) -> bool needs { Cpu, WinCpu, std.os.Libc, std.sys.Net, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Random } {
+    if args.len() != 5 { return false }
+    let p = port(args[3])
+    let second = port(args[4])
+    if p == 0 || second == 0 || !local_root(args[0]) || !local_root(args[1]) || !valid_mid(args[2]) { return false }
+    if field(binding(args[1]), "mid") != args[2] { return false }
+    let random = std.sys.Random.bytes(24) catch { std.os.Errno { .. } => return false }
+    let secret = std.enc.hex_str(random.view_of())
+    let addr = "127.0.0.1:"
+    addr.push(std.json.encode(p))
+    let origin = "http://"
+    origin.push(addr)
+    let studio = "http://127.0.0.1:"
+    studio.push(std.json.encode(second))
+    let path = args[1].clone()
+    path.push("/maps/")
+    path.push(args[2])
+    path.push(".jsonl")
+    let stat = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return false }
+    if !(stat.kind is .File) { return false }
+    let relative = "/maps/"
+    relative.push(args[2])
+    relative.push(".jsonl")
+    let probe = scoped_open(args[1],relative) catch { std.os.Errno { .. } => return false }
+    std.os.close_quiet(move probe)
+    let cfg = Settings { relative: move relative, root: args[0].clone(), home: args[1].clone(), mid: args[2].clone(), journal: move path, secret: move secret, origin: move origin, addr: move addr, studio: move studio }
+    serve(cfg, p) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, Cpu, WinCpu } {
+        let args = std.os.args()
+        if !start(args) {
+            std.sys.Stdio.eprintln("wayz-host SITE DRIVE_HOME MAP PORT STUDIO_PORT requires one readable bound drive and loopback ports")
+            return 1
+        }
+    }
+    0
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Wayz · Love</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2317a34a'/><path d='M8 22c0-9 16-3 16-12' stroke='white' stroke-width='4' fill='none' stroke-linecap='round'/></svg>">
+<style>html, body { margin: 0; height: 100%; background: #dfe6f1; overflow: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; } iframe.next { visibility: hidden; }</style>
+<script defer src="/love-roads.js"></script>
+</head>
+<body>
+<!--live-->
+<script>
+/* The page is always the newest one, without being reloaded. A new version is started out of sight with the state of the old one, and takes its place only
+   once it has drawn itself without an error. A version that does not work is never seen: the old one simply stays. */
+let now = null, seen = '', tried = '';
+async function open_(first) {
+  const compiling=WebAssembly.compileStreaming(fetch("drive.wasm",{cache:"no-store"}))
+  const source=parent===top&&top===window?Promise.resolve({}):fetch("source.json",{cache:"no-store"}).then(r=>r.json())
+  const [drive,refs]=await Promise.all([compiling,source])
+  window.loveModule=drive
+  window.loveSources=refs.table||{}
+  window.loveGraph=refs.units||[]
+
+  const f = document.createElement('iframe'); f.title = 'Agent Wayz'; if (!first) f.className = 'next'; f.allow = 'microphone';
+  try { sessionStorage.setItem('wayz', JSON.stringify(now?.contentWindow.wayzState?.() || null)); } catch { /* the old one could not say */ }
+  const incoming = first && new URLSearchParams(location.search).get('incoming')==='1';
+  f.src = 'app.html' + (incoming?'?incoming=1':'') + location.hash; document.body.append(f);
+  const late = setTimeout(() => { if (!first) f.remove(); }, 9000);
+  f.contentWindow.addEventListener('error', () => { f.broken = true; });
+  addEventListener('message', function ready(e) {
+    if (e.source !== f.contentWindow || e.origin !== location.origin || e.data !== 'ready') return;
+    removeEventListener('message', ready); clearTimeout(late); f.className = ''; if (now !== f) { now?.remove(); f.contentWindow.focus(); } now = f;
+  });
+  if (first) now = f;
+}
+addEventListener('message', e => { if (e.origin === location.origin && e.source === now?.contentWindow && e.data?.hash) history.replaceState(null, '', e.data.hash); });
+// The drive stream already includes the build version. Keep one socket per dashboard.
+window.wayzVersion = (source,v) => {
+  if (!v || source !== now?.contentWindow) return;
+  if (!seen) seen = v; else if (v !== seen && v !== tried) { tried = v; clearTimeout(window.soon); window.soon = setTimeout(() => { seen = tried; open_(); }, 900); }
+};
+open_(true);
+</script>
+</body>
+</html>

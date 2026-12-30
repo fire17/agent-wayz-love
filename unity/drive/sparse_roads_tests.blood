@@ -1,0 +1,31 @@
+namespace drive
+
+test "sparse routing hides the direct shortcut and preserves the order of dependencies" {
+    // The destination appears first in storage. Edges refer forward and backward.
+    let nodes: [i32; 24] = [2, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0]
+    let ranges: [u32; 4] = [0, 2, 2, 3]
+    let edges: [u32; 3] = [1, 2, 1]
+    assert sparse_roads(mut nodes, ranges, mut edges) == 1
+    assert edges[0] == 1 && edges[1] == 4098 && edges[2] == 4097
+    assert nodes[6] == 2 && nodes[7] == 1 && nodes[14] == 0 && nodes[22] == 1
+}
+
+test "sparse routing rejects bad offsets, out of range indices and cycles" {
+    let nodes: [i32; 16] = [0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0]
+    let bad: [u32; 3] = [0, 7, 2]
+    let ranges: [u32; 3] = [0, 1, 2]
+    let edges: [u32; 2] = [1, 0]
+    assert sparse_roads(mut nodes, bad, mut edges) == 0
+    edges[1] = 2
+    assert sparse_roads(mut nodes, ranges, mut edges) == 0
+    edges[1] = 0
+    assert sparse_roads(mut nodes, ranges, mut edges) == 0
+}
+
+test "sparse reading order cannot introduce a cycle through a grandparent" {
+    let nodes: [i32; 24] = [0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]
+    let ranges: [u32; 4] = [0, 1, 2, 2]
+    let edges: [u32; 2] = [1, 2]
+    assert sparse_roads(mut nodes, ranges, mut edges) == 1
+    assert nodes[21] == 0 && nodes[22] == 0 && nodes[6] == 2 && nodes[7] == 1
+}

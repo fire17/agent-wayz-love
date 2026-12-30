@@ -1,0 +1,212 @@
+namespace host
+
+// Only the dedicated, locally created Unity workspace may accept writes.
+// The followed drive, legacy comparisons and unrelated maps stay read-only.
+pub fn writable_workspace(cfg: Settings) -> bool needs { std.sys.Fs } {
+    let manifest = binding(cfg.home)
+    cfg.mid == "own-00000000000000000002" &&
+        field(manifest,"mid") == cfg.mid &&
+        field(manifest,"runtime") == "love-unity" &&
+        (std.json.Cursor.new(std.bytes.of_str(manifest).view_of()).bool_or("paused",true) ?? true) == false
+}
+
+@derive(std.Json)
+pub struct WorkItem {
+    pub id: str,
+    pub title: str,
+    pub who: str,
+    pub gate: bool,
+    pub permit: str,
+    pub state: str,
+    pub text: str,
+    pub actions: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct Ledger {
+    pub rev: u64,
+    pub phrases: u64,
+    pub items: Map<str,WorkItem>,
+}
+
+priv fn empty_ledger() -> Ledger {
+    Ledger { rev:0, phrases:0, items:Map.new() }
+}
+
+priv fn apply_row(mut book: Ledger, op: std.json.Cursor, by: str) -> bool {
+    let kind = op.str_or("op","") ?? ""
+    if kind == "map" { return book.rev == 0 && by == "Love" && (op.u64_or("unity",0) ?? 0) == 1 }
+    if book.rev == 0 { return false }
+    if kind == "crew" || kind == "area" { return by == "Love" }
+    if kind == "said" {
+        if by != "you" { return false }
+        book.phrases += 1
+        return true
+    }
+    let id = op.str_or("id","") ?? ""
+    if id == "" { return false }
+    if kind == "place" {
+        if book.items.contains(id) || by != "Love" { return false }
+        let owner = op.str_or("who","") ?? ""
+        let gate = op.bool_or("oneway",false) catch { std.json.Bad { .. } => return false }
+        let title = op.str_or("title","") ?? ""
+        if owner != "Ada" && owner != "Ben" || !public_line(title) { return false }
+        let item = WorkItem { id:id.clone(),title:move title,who:move owner,gate:gate,
+            permit:if gate { "pending" } else { "free" },state:"open",text:"",actions:Vec.new() }
+        update_actions(mut item)
+        book.items.insert(move id,move item)
+        return true
+    }
+    let .Some(item) = book.items.remove(id) else { return false }
+    if !permitted(item,kind,by) { return false }
+    if kind == "yes" || kind == "no" {
+        item.permit = kind.clone()
+    } else {
+        item.state = kind.clone()
+        item.text = op.str_or("text","") ?? ""
+    }
+    update_actions(mut item)
+    book.items.insert(move id,move item)
+    true
+}
+
+priv fn permitted(item: WorkItem, kind: str, by: str) -> bool {
+    if item.state == "arrive" { return false }
+    if kind == "yes" || kind == "no" {
+        return by == "you" && item.gate && item.permit != kind && item.state == "open"
+    }
+    if by != item.who || item.gate && item.permit != "yes" { return false }
+    if kind == "drive" { return item.state == "open" || item.state == "wait" || item.state == "block" }
+    let running = item.state == "drive" || item.state == "step"
+    running && (kind == "step" || kind == "wait" || kind == "block" || kind == "arrive")
+}
+
+// The browser renders this same policy. A stale list never grants permission.
+priv fn update_actions(mut item: WorkItem) {
+    let actions = Vec.new()
+    let kinds = ["yes","no","drive","step","wait","block","arrive"]
+    for i in 0..kinds.len {
+        let allowed = if i < 2 { permitted(item,kinds[i],"you") } else { permitted(item,kinds[i],item.who) }
+        if allowed { actions.push(kinds[i].clone()) }
+    }
+    item.actions = move actions
+}
+
+priv fn replay_journal(bytes: std.bytes.Bytes) -> Option<Ledger> {
+    let result = empty_ledger()
+    let offset = 0u64
+    while offset < bytes.len() {
+        let nl = std.bytes.find_byte(bytes,offset,bytes.len(),'\n')
+        if nl == bytes.len() { return .None }
+        let raw = bytes.view_range(offset,nl)
+        let reader = std.json.Cursor.new(raw)
+        reader.skip_value() catch { std.json.Bad { .. } => return .None }
+        if !reader.at_end() { return .None }
+        let row = std.json.Cursor.new(raw)
+        let seq = row.u64_or("n",0) ?? 0
+        let by = row.str_or("by","") ?? ""
+        let op = row.field("o") catch { std.json.Bad { .. } => return .None }
+        if seq != result.rev + 1 || !apply_row(mut result,op,by) { return .None }
+        result.rev = seq
+        offset = nl + 1
+    }
+    if result.rev == 0 { return .None }
+    .Some(move result)
+}
+
+priv fn append_entry(mut content: str, n: u64, now: f64, by: str, op: str) {
+    content.push("{\"n\":$n,\"t\":${std.json.encode(now)},\"by\":${std.json.encode(by)},\"o\":")
+    content.push(op)
+    content.push("}\n")
+}
+
+priv fn create_task(book: Ledger, req: std.json.Cursor, now: f64) -> str {
+    let text = req.str_or("text","") ?? ""
+    let agent = req.str_or("who","") ?? ""
+    let gate = req.bool_or("gate",false) catch { std.json.Bad { .. } => return "" }
+    if !public_line(text) || text.trim() == "" || agent != "Ada" && agent != "Ben" { return "" }
+    let count = 0u64
+    for ch in text.chars() { count += 1 }
+    let encoded = std.json.encode(text)
+    let n = book.phrases + 1
+    let id = book.rev + 2
+    let said = "{\"op\":\"said\",\"who\":\"you\",\"text\":$encoded,\"phrases\":[{\"n\":$n,\"a\":0,\"b\":$count}]}"
+    let place = "{\"op\":\"place\",\"id\":\"u$id\",\"title\":$encoded,\"said\":[$n],\"who\":\"$agent\",\"after\":[],\"oneway\":${std.json.encode(gate)}"
+    if gate { place.push(",\"oneway_why\":\"Wait for the local reviewer to approve this exact task.\"") }
+    place.push("}")
+    let add = ""
+    append_entry(mut add,book.rev + 1,now,"you",said)
+    append_entry(mut add,id,now,"Love",place)
+    add
+}
+
+priv fn transition(book: Ledger, req: std.json.Cursor, now: f64) -> str {
+    let kind = req.str_or("type","") ?? ""
+    if kind == "task" { return create_task(book,req,now) }
+    let id = req.str_or("id","") ?? ""
+    let .Some(item) = book.items.get_view(id) else { return "" }
+    let actor = req.str_or("who","") ?? ""
+    if !permitted(item,kind,actor) { return "" }
+    if actor == "you" && (req.str_or("read","") ?? "") != item.title { return "" }
+    let text = req.str_or("text","") ?? ""
+    if !public_line(text) || text.trim() == "" { return "" }
+    let op = "{\"op\":${std.json.encode(kind)},\"id\":${std.json.encode(id)},\"text\":${std.json.encode(text)}}"
+    let add = ""
+    append_entry(mut add,book.rev + 1,now,actor,op)
+    add
+}
+
+priv fn journal_error(mut c: Conn) -> bool {
+    json_reply(mut c,"503 Service Unavailable","{\"error\":\"Journal unavailable. Nothing was requested from an external system.\"}")
+}
+
+/// The caller holds the same per-map exclusive lock used for camera changes.
+pub fn record_work(cfg: Settings, mut c: Conn, maps: std.os.DirFd, req: std.json.Cursor, expected: u64, now: f64) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+    if !writable_workspace(cfg) { return wrong(mut c) }
+    let .Some(bytes) = scoped_read(cfg.home,cfg.relative,8_388_608) else { return journal_error(mut c) }
+    let .Some(book) = replay_journal(bytes) else { return journal_error(mut c) }
+    if (req.str_or("type","") ?? "") == "read" { return json_reply(mut c,"200 OK",std.json.encode(book)) }
+    if expected != book.rev {
+        return json_reply(mut c,"409 Conflict","{\"error\":\"The board changed. Review the updated task and try again.\"}")
+    }
+    let add = transition(book,req,now)
+    if add == "" {
+        return json_reply(mut c,"422 Unprocessable Entity","{\"error\":\"Check the assigned owner, permission and current state. Use a short note without private data.\"}")
+    }
+    if bytes.len()+add.len() > 8_388_608 {
+        return json_reply(mut c,"413 Content Too Large","{\"error\":\"This workspace is full. Keep the journal and start a new workspace.\"}")
+    }
+    let content = bytes.to_str() catch { std.Malformed { .. } => return journal_error(mut c) }
+    content.push(add)
+    let dest = cfg.mid.clone()
+    dest.push(".jsonl")
+    if !store_text(maps,dest,cfg.journal,content) { return journal_error(mut c) }
+    json_reply(mut c,"200 OK","{\"saved\":true}")
+}
+
+test "Only a reviewer can approve and only the owner can start" {
+    let task = WorkItem {id:"u1",title:"Example",who:"Ada",gate:true,permit:"pending",state:"open",text:"",actions:Vec.new()}
+    assert !permitted(task,"drive","Ada")
+    assert !permitted(task,"yes","Ben")
+    assert permitted(task,"yes","you")
+    task.permit = "no"
+    assert !permitted(task,"drive","Ada")
+    task.permit = "yes"
+    assert !permitted(task,"drive","Ben")
+    assert permitted(task,"drive","Ada")
+    assert !permitted(task,"arrive","Ada")
+    task.state = "drive"
+    assert permitted(task,"arrive","Ada")
+    task.state = "arrive"
+    assert !permitted(task,"drive","Ada")
+}
+
+test "A partially written line cannot establish a board" {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("{\"n\":1,\"by\":\"Love\",\"o\":{\"op\":\"map\",\"unity\":1}}")
+    assert replay_journal(bytes).is_none()
+    bytes.push_byte('\n')
+    assert replay_journal(bytes).is_some()
+    bytes.push_str("partial")
+    assert replay_journal(bytes).is_none()
+}

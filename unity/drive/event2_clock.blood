@@ -1,0 +1,102 @@
+namespace drive
+
+/// Frame policy. Return 0 to sleep, 1 to tick the home panel, 2 to render,
+/// 3 to inspect worker activity on the otherwise idle live map. Querying
+/// workers is deferred so skipped frames never need a full crew scan.
+@export("wayz_frame_gate")
+pub fn frame_gate(flags: u32, elapsed: f64, idle: f64, news: f64) -> u32 {
+    if (flags & 8) != 0 { return if elapsed >= 280.0 { 1 } else { 0 } }
+    if (flags & 1) != 0 && elapsed < 14.0 { return 0 }
+    if (flags & 2) != 0 {
+        if idle > 5000.0 && news > 2500.0 && (flags & 4) == 0 {
+            if elapsed < 33.0 { return 0 }
+            let cutoff: f64 = if (flags & 64) != 0 { 90.0 } else { 400.0 }
+            if elapsed < cutoff {
+                if (flags & 256) == 0 { return 3 }
+                if (flags & 128) == 0 { return 0 }
+            }
+        }
+    } else if (flags & 48) == 0 && idle > 1500.0 && elapsed < 500.0 {
+        return 0
+    }
+    2
+}
+
+/// The live clock is authoritative while pinned. Paused boards stop on the
+/// last recorded row. Reading the past never advances beyond the current end.
+@export("wayz_frame_clock")
+pub fn frame_clock(mut data: [f64], flags: u32, cursor: f64, bound: f64) -> u32 {
+    if data.len < 2 { return 0 }
+    let pinned = (flags & 1) != 0
+    let end = std.f64.max(0.01, bound)
+    data[0] = end
+    data[1] = if pinned { end } else { std.f64.min(cursor, end) }
+    if (flags & 7) == 7 { 2 } else { 1 }
+}
+
+/// Return the new cursor and mark earlier operations for the animation cache.
+/// The comparison is strict, including repeated rows at the exact playhead.
+@export("wayz_jump")
+pub fn jump_cache(mut ops: [f64], requested: f64, end: f64) -> f64 {
+    let t = std.f64.min(end, std.f64.max(0.0, requested))
+    for i in 0..ops.len {
+        ops[i] = if ops[i] < t { 1.0 } else { 0.0 }
+    }
+    t
+}
+
+/// Transport actions cover playback, looping, following live, preview and
+/// browsing bounded ranges. Flags: active, pinned, board, ended, shared,
+/// paused, event, layer, loop, axis present.
+@export("wayz_transport")
+pub fn transport(command: u32, flags: u32, t: f64, a: f64, b: f64, end: f64) -> u32 {
+    let pinned = (flags & 2) != 0
+    let board = (flags & 4) != 0
+    let ended = (flags & 8) != 0
+    let shared = (flags & 16) != 0
+    let outside = t < a || t >= b
+    if command == 1 {
+        if (flags & 512) == 0 { return 0 }
+        if (flags & 1) != 0 { return 1 }
+        return if t >= end - 0.000001 || outside { 3 } else { 2 }
+    }
+    if command == 2 {
+        if (flags & 256) != 0 { return 0 }
+        return if pinned || outside { 3 } else { 2 }
+    }
+    if command == 3 {
+        let path = if shared { 1u32 } else { 0u32 }
+        if !board || ended { return path }
+        return path | if (flags & 32) != 0 { 2 } else { 6 }
+    }
+    if command == 4 { return if pinned && !ended && !shared { 1 } else { 0 } }
+    if command == 5 {
+        let shift = if t < a || t > b { 1u32 } else { 0u32 }
+        if (flags & 64) == 0 { return shift }
+        return shift | if (flags & 128) != 0 && !shared { 2 } else { 4 }
+    }
+    if command == 6 { return if pinned && b < end - 0.001 { 1 } else { 0 } }
+    if command == 7 {
+        if !board || ended || (flags & 32) != 0 { return 0 }
+        return if pinned { 2 } else { 1 }
+    }
+    0
+}
+
+/// Command 1 normalizes a timeline viewport. Command 2 tests if a selected
+/// projected range is narrower than the minimum permitted width.
+@export("wayz_range")
+pub fn range_bounds(mut out: [f64], command: u32, start: f64, finish: f64, end: f64) -> u32 {
+    if command == 2 { return if finish - start < 0.035 { 1 } else { 0 } }
+    if out.len < 2 { return 0 }
+    let a = std.f64.clamp(start, 0.0, end)
+    let b = std.f64.clamp(finish, a, end)
+    out[0] = a
+    out[1] = b
+    if b - a > 0.000001 && b - a < end - 0.000001 { 1 } else { 0 }
+}
+
+@export("wayz_frame_dt")
+pub fn frame_dt(ms: f64) -> f64 {
+    std.f64.clamp(ms / 1000.0, 0.0, 0.1)
+}

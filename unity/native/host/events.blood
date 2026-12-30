@@ -1,0 +1,113 @@
+namespace host
+
+// Read only complete LF-terminated records. A concurrently appended UTF-8 code
+// point can be incomplete, so never validate the trailing fragment as text.
+pub fn journal_batch(cfg: Settings, mut c: Conn, first: bool) -> bool needs { std.os.Libc, std.sys.Fs } {
+    let meta = std.sys.Fs.stat(cfg.journal) catch { std.sys.IoError { .. } => return false }
+    if !(meta.kind is .File) { return false }
+    if c.inode != meta.inode || c.offset > meta.len {
+        c.offset = 0
+        c.inode = meta.inode
+    }
+    if c.offset == meta.len && !first { return true }
+    let fd = scoped_open(cfg.home,cfg.relative) catch { std.os.Errno { .. } => return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    let remaining = meta.len - c.offset
+    let cap = if remaining > 4_194_304 { 4_194_304u64 } else { remaining }
+    let bytes = std.bytes.Bytes.with_capacity(cap)
+    let count = std.sys.Fs.read_at(fd, c.offset, cap, mut bytes) catch { std.sys.IoError { .. } => return false }
+    let at = 0u64
+    let started = false
+    while at < count {
+        let nl = std.bytes.find_byte(bytes, at, count, '\n')
+        if nl == count { break }
+        let start = at
+        at = nl + 1
+        if start == nl { continue }
+        let row = bytes.view_range(start,nl)
+        let reader = std.json.Cursor.new(row)
+        reader.skip_value() catch { std.json.Bad { .. } => continue }
+        if !reader.at_end() { continue }
+        let doc = std.json.Cursor.new(row)
+        let sequence = doc.u64_or("n",0) ?? 0
+        if sequence == 0 || sequence <= c.last { continue }
+        let op = doc.field("o") catch { std.json.Bad { .. } => continue }
+        if (op.str_or("op","") ?? "") == "" { continue }
+        let time = doc.f64_or("t",0.0) ?? 0.0
+        if time <= 0.0 { continue }
+        if !started {
+            c.outbox.push_str("data: {\"map\":\"")
+            c.outbox.push_str(cfg.mid)
+            c.outbox.push_str("\",\"events\":[")
+            started = true
+        } else { c.outbox.push_byte(',') }
+        c.outbox.push_bytes(row)
+        c.last = sequence
+    }
+    if started {
+        c.outbox.push_str("]}\nid: ")
+        c.outbox.push_u64(c.last)
+        c.outbox.push_str("\n\n")
+    }
+    if at == 0 && count == 4_194_304 { return false }
+    c.offset += at
+    true
+}
+
+pub fn advance(cfg: Settings, mut c: Conn, first: bool) -> bool needs { std.os.Libc, std.sys.Clock, std.sys.Fs } {
+    let clock = std.sys.Clock.now()
+    if clock >= c.check && !c.original {
+        let entry = cfg.root.clone()
+        entry.push("/index.html")
+        let info = std.sys.Fs.stat(entry) catch { std.sys.IoError { .. } => return false }
+        if c.version != info.modified.ns {
+            c.beat = 0
+            c.version = info.modified.ns
+        }
+
+    }
+    let due = clock >= c.beat
+    if !journal_batch(cfg, mut c, first) { return false }
+    if clock >= c.check || first {
+        c.check = clock + 500_000_000
+        let binding_text = binding(cfg.home)
+        if field(binding_text,"mid") != cfg.mid { return false }
+        let view: [u8] = binding_text
+        let paused = std.json.Cursor.new(view).bool_or("paused",false) ?? false
+        let mode = if paused { "Paused" } else if field(binding_text,"runtime") == "manual" { "Manual" } else { "Following" }
+        let now = std.sys.Clock.wall().ns.to_f64() / 1_000_000_000.0
+        let data = if paused { "{}" } else { pulse(cfg,field(binding_text,"name"),now) }
+        if !first && !due && data == c.pulse && mode == c.tracking {
+            c.expires = clock + 20_000_000_000
+            return true
+        }
+        let wall = std.json.encode(now)
+        if first {
+            c.outbox.push_str("retry: 1000\ndata: {\"can\":[\"landmarks\",\"camera\",\"routes\"],\"runs\":\"love-native\"}\n\ndata: {\"ready\":true,\"clock\":")
+            c.outbox.push_str(wall)
+            c.outbox.push_str("}\n\n")
+        }
+        if mode != c.tracking {
+            c.tracking = mode.clone()
+            c.outbox.push_str("data: {\"tracking\":\"")
+            c.outbox.push_str(mode)
+            c.outbox.push_str("\",\"project\":\"\"}\n\n")
+        }
+        c.pulse = move data
+        c.outbox.push_str("data: {\"now\":")
+        c.outbox.push_str(c.pulse)
+        c.outbox.push_str(",\"planning\":{},\"waits\":\"\",\"clock\":")
+        c.outbox.push_str(wall)
+        c.outbox.push_str(",\"version\":\"")
+        if c.original {
+            c.outbox.push_str("original")
+        } else {
+            c.outbox.push_str("love-")
+            c.outbox.push_str(std.json.encode(c.version))
+        }
+        c.outbox.push_str("\"}\n\n")
+        c.beat = clock + 5_000_000_000
+    }
+    c.expires = clock + 20_000_000_000
+    true
+}

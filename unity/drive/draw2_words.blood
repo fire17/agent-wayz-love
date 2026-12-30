@@ -1,0 +1,117 @@
+namespace drive
+
+// Labels are sorted by the layout pass. Reuse the same 12-word records
+// and computed bounding boxes. The final lane now carries text opacity.
+@export("wayz_name_pass")
+pub fn name_pass(rows: [f64], boxes: [f64], mut out: [f64]) -> u32 {
+    let n = rows.len / 12
+    if rows.len != 12 * n || boxes.len != 4 * n || out.len < 18 * n { return 0 }
+    let p = 0u64
+    for i in 0..n {
+        let k = 12 * i
+        let alpha = rows[k + 11]
+        if rows[k + 9] != 0.0 {
+            let x = rows[k]
+            let side = rows[k + 10]
+            let height = boxes[4 * i + 3] - boxes[4 * i + 1]
+            p = ink(mut out, p, 1.0, 0.5 * alpha)
+            p = pen(mut out, p, 2.0)
+            p = pair(mut out, p, 6.0, x, rows[k + 1] + side * rows[k + 2])
+            p = pair(mut out, p, 7.0, x, rows[k + 8] - side * height / 2.0)
+            p = pair(mut out, p, 48.0, i.to_f64(), rows[k + 3] * 0.09)
+        }
+        p = ink(mut out, p, 1.0, alpha)
+        p = ink(mut out, p, 47.0, i.to_f64())
+        p = ink(mut out, p, 1.0, 1.0)
+    }
+    p.to_u32() + 1
+}
+
+/// Only repaint labels actually covered by a driver or status badge.
+@export("wayz_name_restore")
+pub fn restore_names(labels: [f64], spots: [f64], mut out: [f64]) -> u32 {
+    let n = labels.len / 5
+    if labels.len != n * 5 || spots.len % 3 != 0 || out.len < n * 6 { return 0 }
+    let p = 0u64
+    for i in 0..n {
+        let k = 5 * i
+        for j in 0..(spots.len / 3) {
+            let a = 3 * j
+            let x = spots[a]
+            let y = spots[a + 1]
+            let r = spots[a + 2]
+            if x + r > labels[k] && x - r < labels[k + 2] && y + r > labels[k + 1] && y - r < labels[k + 3] {
+                p = ink(mut out, p, 1.0, labels[k + 4])
+                p = ink(mut out, p, 47.0, i.to_f64())
+                p = ink(mut out, p, 1.0, 1.0)
+                break
+            }
+        }
+    }
+    p.to_u32() + 1
+}
+
+// Every phrase sprouts a blade and a branch to each referenced stop.
+// Clip each branch by its measured length at this stop's birth fraction.
+priv fn root_branch(mut out: [f64], cursor: u64, x: f64, px: f64, py: f64, amount: f64, hot: bool, exact: bool) -> u64 {
+    let line: [f64; 51] = [0.0; 51]
+    let _vertices = arc(mut line, x, 2.0, x, py * 0.45, px, py * 0.4, px, py - 20.0, 16)
+    let length = if line[50] > 0.0 { line[50] } else { 1.0 }
+    let pos: [f64; 4] = [0.0; 4]
+    let _end = sample_route(line, mut pos, 0, amount, length)
+    let p = pen(mut out, cursor, 2.0)
+    p = pair(mut out, p, 6.0, x, 2.0)
+    for i in 1..16 {
+        let k = i * 3
+        if line[k + 2] >= amount * length { break }
+        if line[k + 2] > 0.0 { p = pair(mut out, p, 7.0, line[k], line[k + 1]) }
+    }
+    p = pair(mut out, p, 7.0, pos[0], pos[1])
+    let tint = if hot { 146.0 } else if exact { 147.0 } else { 148.0 }
+    pair(mut out, p, 4.0, tint, if hot { 3.0 } else { 1.5 })
+}
+
+/// Header: phrase number, start and end characters, message start,
+/// completion and length, coverage, emphasis, number of branches.
+/// Each branch specifies stop x/y, visibility and selected state.
+@export("wayz_word_roots")
+pub fn word_roots(rows: [f64], mut out: [f64], count: u32, left: f64, right: f64, time: f64, now: f64) -> u32 {
+    if count == 0 { return 1 }
+    let total = count.to_f64()
+    let span = std.f64.max(700.0, right - left)
+    let middle = (left + right) / 2.0
+    let width = bound(560.0 / total, 2.2, 7.0)
+    let k = 0u64
+    let p = 0u64
+    while k < rows.len {
+        if k + 9 > rows.len { return 0 }
+        let start = k + 9
+        let branches = rows[k + 8].to_u32().to_u64()
+        let end = start + branches * 4
+        if end > rows.len { return 0 }
+        let n = rows[k]
+        let x = middle - span / 2.0 + (n - 0.5) / total * span
+        let age = time - rows[k + 3]
+        let phase = 1.0 - bound((age - (rows[k + 1] / rows[k + 5]) * (rows[k + 4] - rows[k + 3])) / 0.5, 0.0, 1.0)
+        let growth = 1.0 - std.f64.pow(phase, 4.0)
+        if age >= 0.0 && growth > 0.0 {
+            if out.len < p + 55 * branches + 16 { return 0 }
+            let h = (24.0 + std.f64.min(34.0, (rows[k + 2] - rows[k + 1]) * 0.42)) * growth
+            let sway = std.f64.sin(now * 1.6 + n) * 3.0
+            let hot = rows[k + 7] != 0.0
+            let how = rows[k + 6]
+            for j in 0..branches {
+                let q = start + j * 4
+                if rows[q + 2] <= 0.0 { continue }
+                p = root_branch(mut out, p, x, rows[q], rows[q + 1], rows[q + 2], hot || rows[q + 3] != 0.0, how == 0.0)
+            }
+            p = pen(mut out, p, 2.0)
+            p = pair(mut out, p, 6.0, x - width, 3.0)
+            p = box_command(mut out, p, 23.0, x - width * 0.4, -h * 0.6, x + sway, -h)
+            p = box_command(mut out, p, 23.0, x + width * 0.7, -h * 0.5, x + width, 3.0)
+            p = ink(mut out, p, 3.0, if hot { 149.0 } else { 150.0 + how })
+        }
+        k = end
+    }
+    p.to_u32() + 1
+}

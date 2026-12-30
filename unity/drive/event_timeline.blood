@@ -1,0 +1,118 @@
+namespace drive
+
+priv fn time_curve(d: f64) -> f64 {
+    d / (std.f64.sqrt(d + 0.25) + 0.5)
+}
+
+/// The first third of the input contains ordered instants in seconds plus two
+/// free slots. Return paired real and projected times followed by idle spans.
+@export("wayz_timescale")
+pub fn timescale(mut a: [f64], finish: f64, curved: u32, spread: f64) -> u32 {
+    let n = a.len / 3
+    if n < 2 || n * 3 != a.len { return 0 }
+    let end = std.f64.max(0.001, finish)
+    let lo = 0.38 + spread * 2.5
+    let hi = 150.0 / (1.0 + 9.0 * spread * spread)
+    a[0] = 0.0
+    a[n] = 0.0
+    let count = 1u64
+    let gaps = 0u64
+    for i in 1..n {
+        let t = if i == n - 1 { end } else { a[i] }
+        if i < n - 1 && t >= end { continue }
+        let length = t - a[count - 1]
+        if !(length > 0.0) { continue }
+        if length >= 120.0 {
+            gaps += 1
+            a[n * 2 + gaps] = count.to_f64()
+        }
+        a[count] = t
+        let span = if curved != 0 {
+            std.f64.min(hi, std.f64.max(lo, 2.0 * time_curve(length / 2.0)))
+        } else { length }
+        a[n + count] = a[n + count - 1] + span
+        count += 1
+    }
+    a[n * 2] = gaps.to_f64()
+    count.to_u32()
+}
+
+/// Convert between seconds and parabolic display units without changing the
+/// playhead. A reversed projection uses the exact inverse of the same curve.
+@export("wayz_project_time")
+pub fn project_time(a: [f64], count: u32, flags: u32, t: f64) -> f64 {
+    let n = a.len / 3
+    let length = count.to_u64()
+    if length < 2 || length > n { return 0.0 }
+    let back = (flags & 1) != 0
+    let start = if back { n } else { 0u64 }
+    let target = n - start
+    let last = a[target + length - 1]
+    if t <= 0.0 || (flags & 2) == 0 { return std.f64.clamp(t, 0.0, last) }
+    if t >= a[start + length - 1] { return last }
+    let cursor = seek(a[start..start + length], t).to_u64()
+    if cursor == 0 || cursor >= length { return last }
+    let left = cursor - 1
+    let right = t > (a[start + left] + a[start + cursor]) / 2.0
+    let j = if right { cursor } else { left }
+    let u = std.f64.abs(t - a[start + j])
+    let ratio = 2.0 * time_curve((a[cursor] - a[left]) / 2.0) / (a[n + cursor] - a[n + left])
+    let s = u * ratio
+    let delta = if back { s * (s + 1.0) } else { time_curve(u) / ratio }
+    if right { a[target + j] - delta } else { a[target + j] + delta }
+}
+
+/// Pick the next playhead and action (clock update, pan to include it,
+/// restart loop or return to live). The host supplies the first containing gap.
+@export("wayz_replay")
+pub fn replay(mut result: [f64], flags: u32, t: f64, left: f64, right: f64, end: f64, gap_start: f64, gap_end: f64) -> u32 {
+    if result.len != 1 { return 0 }
+    let repeat = (flags & 1) != 0
+    let skip = (flags & 2) != 0
+    let inside = gap_start + 0.75 < t && t < gap_end - 0.75
+    let next = if skip && inside && (!repeat || gap_start >= left || gap_end <= right) { gap_end - 0.75 } else { t }
+    if repeat && (next >= right || next < left) {
+        result[0] = left
+        return 3
+    }
+    if next >= end - 0.0000001 {
+        result[0] = end
+        return 4
+    }
+    result[0] = next
+    if next > right { 2 } else { 1 }
+}
+
+/// Normalized zoom/pan window clamped to all visible timeline bounds.
+@export("wayz_time_window")
+pub fn time_window(mut range: [f64], anchor: f64, fraction: f64, width: f64, total: f64) -> u32 {
+    if range.len != 2 || total < 0.0 { return 0 }
+    let w = std.f64.clamp(width, std.f64.min(0.035, total), total)
+    range[0] = std.f64.clamp(anchor - fraction * w, 0.0, total - w)
+    range[1] = range[0] + w
+    1
+}
+
+/// A vertical scroll stays in the lane when available. Otherwise use the
+/// timeline for horizontal panning (1) or anchor-preserving zoom (2).
+@export("wayz_time_wheel")
+pub fn time_wheel(mut out: [f64], flags: u32, dx: f64, dy: f64, width: f64, left: f64, span: f64) -> u32 {
+    if out.len != 1 { return 0 }
+    let h = std.f64.abs(dx)
+    let v = std.f64.abs(dy)
+    if flags == 1 && v > h { return 0 }
+    if h > v || (flags & 2) != 0 {
+        let delta = if dx == 0.0 { dy } else { dx }
+        out[0] = left + span * delta / std.f64.max(1.0, width)
+        return 1
+    }
+    let rate: f64 = if (flags & 4) != 0 { 0.012 } else { 0.005 }
+    out[0] = std.f64.exp(std.f64.clamp(dy * rate, -1.0, 1.0))
+    2
+}
+
+@export("wayz_tape_drag")
+pub fn tape_drag(dx: f64, dy: f64, can_scroll: u32) -> u32 {
+    if std.f64.hypot(dx, dy) <= 4.0 { return 0 }
+    if can_scroll != 0 && std.f64.abs(dy) > std.f64.abs(dx) { 1 } else { 2 }
+}

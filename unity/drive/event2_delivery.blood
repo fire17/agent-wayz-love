@@ -1,0 +1,148 @@
+namespace drive
+
+/// Translate an incoming live envelope into a sequence of ordered effects.
+/// The host owns EventSource, JSON field access and actual UI callbacks.
+/// An empty tracking field can clear an earlier value. Pacing information
+/// can arrive in either the pace or lying field but is delivered once.
+@export("wayz_delivery")
+pub fn delivery(mut out: [u8], fields: u32, flags: u32) -> u32 {
+    if out.len < 20 { return 0 }
+    let n = 0u64
+    if (fields & 1) != 0 && (flags & 1) != 0 { out[n] = 1; n += 1 }
+    if (fields & 2) != 0 { out[n] = 2; n += 1 }
+    if (fields & 4) != 0 {
+        out[n] = 3
+        n += 1
+        if (flags & 2) != 0 {
+            if (flags & 28) == 28 { out[n] = 4; n += 1 }
+            out[n] = 5
+            n += 1
+        }
+    }
+    if (fields & 6) != 0 { out[n] = 6; n += 1 }
+    if (fields & 8) != 0 { out[n] = 7; n += 1 }
+    if (fields & 16) != 0 { out[n] = 8; n += 1 }
+    if (fields & 32) != 0 { out[n] = 9; n += 1 }
+    if (fields & 64) != 0 { out[n] = 10; n += 1 }
+    if (fields & 384) != 0 { out[n] = 11; n += 1 }
+    if (fields & 512) != 0 { out[n] = 12; n += 1 }
+    if (fields & 256) != 0 { out[n] = 13; n += 1 }
+    if (flags & 32) != 0 { out[n] = 14; n += 1 }
+    if (fields & 7168) != 0 { out[n] = 15; n += 1 }
+    if (fields & 2048) != 0 { out[n] = 16; n += 1 }
+    n.to_u32()
+}
+
+/// The journal is committed before this runs. Only visible changes reset the
+/// idle clock. A word rebuild preserves selection and optionally follows live.
+/// Inactive maps must not discard the presentation state of the current one.
+@export("wayz_ingest")
+pub fn ingest(ops: [u8], flags: u32, graphs: u32) -> u32 {
+    let result = 0u32
+    for i in 0..ops.len {
+        let op = ops[i]
+        if op == 5 || op == 6 || (op >= 10 && op <= 13) || op == 20 || op == 21 { continue }
+        result = result | 1
+        break
+    }
+    if (flags & 1) != 0 {
+        if (flags & 2) != 0 {
+            result = result | 2
+            if (flags & 4) != 0 { result = result | 4 }
+        } else if graphs > 40 {
+            result = result | 8
+        }
+    }
+    if (flags & 8) != 0 { result = result | 16 }
+    result
+}
+
+/// Planning changes update the clock even when no message is pending. Only
+/// the active request can clear the prompt. Do not overwrite an open question.
+@export("wayz_planning")
+pub fn planning(flags: u32) -> u32 {
+    let result = flags & 1
+    if (flags & 14) != 14 { return result }
+    if (flags & 16) == 0 { return result | 2 }
+    if (flags & 32) == 0 { return result | 4 }
+    result | 8
+}
+
+@export("wayz_reconnect")
+pub fn reconnect(failures: u32) -> u32 {
+    if failures >= 13 { 5000 } else { failures * 400 }
+}
+
+/// Card dispatch. For transitions, outputs encode clear requests, open index
+/// changes, visibility, scroll reset, refresh and optional part navigation.
+/// Command 4 selects the unique active card with the same priority as Wayz.
+@export("wayz_card")
+pub fn card(command: u32, flags: u32) -> u32 {
+    if command == 4 {
+        let action = if (flags & 1) != 0 { 1u32 } else if (flags & 2) != 0 { 2u32 } else if (flags & 4) != 0 { 3u32 } else { 0u32 }
+        return action | (flags & 8)
+    }
+    let present = (flags & 1) != 0
+    let result = if command == 3 { 0u32 } else { 1u32 }
+    if command == 3 || present { result = result | 2 }
+    if present { result = result | 4 }
+    if command != 1 || present { result = result | 8 }
+    if present && (flags & 2) != 0 { result = result | 16 }
+    if command == 2 && (flags & 4) != 0 { result = result | 32 }
+    if command == 1 && (flags & 4) != 0 { result = result | 64 }
+    result
+}
+
+/// Return simultaneous assignments using the strict hundredth-second margin.
+/// Each row is start, finish, inclusion. Matching indices replace the prefix.
+@export("wayz_beside")
+pub fn beside(mut rows: [f64], start: f64, finish: f64) -> u32 {
+    if rows.len % 3 != 0 { return 0 }
+    let n = 0u64
+    for i in 0..rows.len / 3 {
+        let p = i * 3
+        if rows[p + 2] != 0.0 && rows[p] < finish - 0.01 && rows[p + 1] > start + 0.01 {
+            rows[n] = i.to_f64()
+            n += 1
+        }
+    }
+    n.to_u32()
+}
+
+/// Order by category first and timestamp second. Equal times preserve input
+/// order. Bottom-up merges keep long waiting queues deterministic.
+@export("wayz_questions")
+pub fn questions(mut cells: [f64]) -> u32 {
+    if cells.len % 4 != 0 { return 0 }
+    let n = cells.len / 4
+    for i in 0..n { cells[2 * n + i] = i.to_f64() }
+    let run = 1u64
+    while run < n {
+        let first = 0u64
+        while first < n {
+            let mid = if first + run < n { first + run } else { n }
+            let end = if mid + run < n { mid + run } else { n }
+            let a = first
+            let b = mid
+            for i in first..end {
+                let take_a = b == end
+                if a < mid && b < end {
+                    let x = cells[2 * n + a].to_u64() * 2
+                    let y = cells[2 * n + b].to_u64() * 2
+                    take_a = cells[x] < cells[y] || (cells[x] == cells[y] && !(cells[x + 1] > cells[y + 1]))
+                }
+                if take_a {
+                    cells[3 * n + i] = cells[2 * n + a]
+                    a += 1
+                } else {
+                    cells[3 * n + i] = cells[2 * n + b]
+                    b += 1
+                }
+            }
+            first = end
+        }
+        for i in 0..n { cells[2 * n + i] = cells[3 * n + i] }
+        run *= 2
+    }
+    n.to_u32()
+}

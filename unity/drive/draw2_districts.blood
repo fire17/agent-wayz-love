@@ -1,0 +1,156 @@
+namespace drive
+
+// District input records consist of the number of members, the color
+// ordinal and the title's measured width. Each member supplies a visible
+// flag, x, y, birth and timeline start. Render in original area order.
+priv fn district_box(mut out: [f64], cursor: u64, x: f64, y: f64, width: f64, height: f64, radius: f64, fill: f64) -> u64 {
+    let p = pen(mut out, cursor, 2.0)
+    p = box_command(mut out, p, 10.0, x, y, width, height)
+    p = pen(mut out, p, radius)
+    ink(mut out, p, 3.0, fill)
+}
+
+@export("wayz_districts")
+pub fn district_layers(rows: [f64], mut out: [f64], world: u32, night: u32, tag_size: f64) -> u32 {
+    let k = 0u64
+    let p = 0u64
+    let index = 0u64
+    while k < rows.len {
+        if k + 3 > rows.len || out.len < p + 32 { return 0 }
+        let n = rows[k].to_u32().to_u64()
+        let color = rows[k + 1].to_u32() % 8
+        let text_w = rows[k + 2]
+        k += 3
+        if k + n * 5 > rows.len { return 0 }
+        let l = std.f64.INFINITY
+        let r = -std.f64.INFINITY
+        let t = std.f64.INFINITY
+        let b = -std.f64.INFINITY
+        let first_y = 0.0f64
+        let start = std.f64.INFINITY
+        let alpha = 0.0f64
+        for i in 0..n {
+            let j = k + i * 5
+            alpha = std.f64.max(alpha, rows[j + 3])
+            if rows[j] == 0.0 { continue }
+            let x = rows[j + 1]
+            let y = rows[j + 2]
+            if x < l { first_y = y }
+            l = std.f64.min(l, x)
+            r = std.f64.max(r, x)
+            t = std.f64.min(t, y)
+            b = std.f64.max(b, y)
+            start = std.f64.min(start, rows[j + 4])
+        }
+        let id = index.to_f64()
+        index += 1
+        k += n * 5
+        if l > r || alpha <= 0.0 { continue }
+        if world == 2 {
+            let left = start - 16.0
+            let width = text_w + 22.0
+            let height = tag_size * 1.75
+            let y = first_y - height / 2.0
+            p = ink(mut out, p, 1.0, alpha)
+            p = district_box(mut out, p, left - width - 4.0, y - 4.0, width + 8.0, height + 8.0, 10.0, 44.0)
+            p = district_box(mut out, p, left - width, y, width, height, 7.0, 36.0 + color.to_f64())
+            p = box_command(mut out, p, 45.0, id, left - width / 2.0, first_y + 1.0, tag_size)
+            p = ink(mut out, p, 1.0, 1.0)
+        } else {
+            let width = if world == 0 { 74.0 } else { 98.0 }
+            let tint = if world == 0 { 135.0 + color.to_f64() } else { 143.0 }
+            let opacity = if world != 0 { 0.13 } else if night != 0 { 0.1 } else { 0.34 }
+            l -= width
+            r += width
+            t -= if world == 0 { 52.0 } else { 62.0 }
+            b += if world == 0 { 64.0 } else { 58.0 }
+            p = ink(mut out, p, 1.0, opacity * alpha)
+            p = district_box(mut out, p, l, t, r - l, b - t, if world == 0 { 46.0 } else { 60.0 }, tint)
+            p = ink(mut out, p, 1.0, 1.0)
+            if world == 0 {
+                p = box_command(mut out, p, 44.0, id, l, r, t)
+                p = pen(mut out, p, b)
+                p = pen(mut out, p, alpha)
+            } else {
+                p = box_command(mut out, p, 46.0, id, (l + r) / 2.0, t + 1.0, alpha)
+            }
+        }
+    }
+    p.to_u32() + 1
+}
+
+/// The district center follows the visible part of a very wide area.
+/// The title moves to the top of the viewport as the user zooms in.
+@export("wayz_district_anchor")
+pub fn district_anchor(mut out: [f64], zoom: f64, width: f64, vx: f64, vy: f64, right_edge: f64,
+                       left: f64, right: f64, top: f64, bottom: f64) -> u32 {
+    if out.len < 2 || zoom <= 0.0 { return 0 }
+    let t = bound((zoom - 0.225) / (0.36 - 0.225), 0.0, 1.0)
+    let blend = t * t * (3.0 - 2.0 * t)
+    let x = (left + right) / 2.0
+    let y = (top + bottom) / 2.0
+    let start = std.f64.max(vx, left)
+    let end = std.f64.min(right_edge, right)
+    if end - start > std.f64.min(105.0, width * 0.34) / zoom {
+        x += ((start + end) / 2.0 - x) * blend
+    }
+    let upper = if top < vy && bottom > vy + 48.0 / zoom { std.f64.min(bottom, vy + 18.0 / zoom) } else { top - 2.0 }
+    out[0] = x
+    out[1] = y + (upper - y) * blend
+    1
+}
+
+priv fn title_hit(spans: [f64], x: f64) -> bool {
+    for i in 0..(spans.len / 2) {
+        if spans[2 * i] < x && x < spans[2 * i + 1] { return true }
+    }
+    false
+}
+
+/// Compact vertically intersecting obstacles in place. Evaluate the old
+/// left-to-right candidate order without allocating or sorting an array.
+@export("wayz_clear_title")
+pub fn title_slot(mut boxes: [f64], x: f64, y: f64, w: f64, h: f64, left: f64, right: f64,
+                  viewport_left: f64, viewport_right: f64, zoom: f64) -> f64 {
+    if zoom <= 0.0 || boxes.len % 4 != 0 { return x }
+    let padding = 4.0 / zoom
+    let n = 0u64
+    for i in 0..(boxes.len / 4) {
+        let k = i * 4
+        if y + h + padding <= boxes[k + 1] || y - h - padding >= boxes[k + 3] { continue }
+        boxes[n] = boxes[k] - w - padding
+        boxes[n + 1] = boxes[k + 2] + w + padding
+        n += 2
+    }
+    if !title_hit(boxes[0..n], x) { return x }
+    let lo = std.f64.max(left, viewport_left + w + padding)
+    let hi = std.f64.min(right, viewport_right - w - padding)
+    let choice = x
+    let least = std.f64.INFINITY
+    for i in 0..n {
+        let u = boxes[i]
+        let distance = std.f64.abs(u - x)
+        if u < lo || u > hi || distance >= least || title_hit(boxes[0..n], u) { continue }
+        choice = u
+        least = distance
+    }
+    choice
+}
+
+@export("wayz_map_starts")
+pub fn starting_dots(rows: [f64], mut out: [f64], now: f64) -> u32 {
+    if rows.len % 2 != 0 || out.len < rows.len / 2 * 27 { return 0 }
+    let p = 0u64
+    let radius = 25.0 + std.f64.sin(now * 2.4) * 3.0
+    for i in 0..(rows.len / 2) {
+        let x = rows[i * 2]
+        let y = rows[i * 2 + 1]
+        p = circle(mut out, p, x, y, radius, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 144.0)
+        p = circle(mut out, p, x, y, 14.0, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 1.0)
+        p = circle(mut out, p, x, y, 9.5, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 145.0)
+    }
+    p.to_u32() + 1
+}

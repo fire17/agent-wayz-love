@@ -1,0 +1,258 @@
+namespace drive
+
+// Existing vector handles: plate, gate leaf, tick disc, question disc,
+// warning disc, car body, windscreen and medal. The host only owns
+// Path2D handles. Love chooses their layers, styles and transforms.
+priv fn badge_start(mut out: [f64], x: f64, y: f64, scale: f64) -> u64 {
+    let p = pen(mut out, 0, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    pair(mut out, p, 20.0, scale, scale)
+}
+
+priv fn badge_shadow(mut out: [f64], cursor: u64, rx: f64, ry: f64) -> u64 {
+    let p = pen(mut out, cursor, 2.0)
+    p = box_command(mut out, p, 8.0, 0.0, 0.0, rx, ry)
+    ink(mut out, p, 3.0, 120.0)
+}
+
+priv fn badge_paint(mut out: [f64], cursor: u64, pass: u64, path: f64, fill: f64, x: f64, y: f64) -> u64 {
+    let p = pen(mut out, cursor, 11.0)
+    p = pair(mut out, p, 13.0, x, y)
+    if pass == 2 {
+        p = pair(mut out, p, 21.0, path, fill)
+    } else {
+        p = pair(mut out, p, 22.0, path, if pass == 0 { 1.0 } else { 89.0 })
+        p = pen(mut out, p, if pass == 0 { 5.0 } else { 2.4 })
+    }
+    pen(mut out, p, 12.0)
+}
+
+priv fn badge_icon(mut out: [f64], cursor: u64, path: f64, fill: f64) -> u64 {
+    let p = pen(mut out, cursor, 37.0)
+    for pass in 0..3 { p = badge_paint(mut out, p, pass, path, fill, 0.0, 0.0) }
+    p
+}
+
+priv fn badge_rod(mut out: [f64], cursor: u64, pass: u64, x: f64, width: f64, color: f64) -> u64 {
+    let p = pen(mut out, cursor, 2.0)
+    p = pair(mut out, p, 6.0, x, -1.5)
+    p = pair(mut out, p, 7.0, x, -30.0)
+    if pass == 2 { return pair(mut out, p, 4.0, color, width) }
+    pair(mut out, p, 4.0, if pass == 0 { 1.0 } else { 89.0 }, width + (if pass == 0 { 5.0 } else { 2.4 }))
+}
+
+priv fn badge_letter(mut out: [f64], cursor: u64, index: f64, x: f64, y: f64, size: f64, color: f64) -> u64 {
+    let p = box_command(mut out, cursor, 40.0, index, x, y + size * 0.06, size)
+    pen(mut out, p, color)
+}
+
+priv fn badge_cycle(elapsed: f64) -> f64 {
+    if elapsed >= 0.0 { elapsed - std.f64.floor(elapsed) } else { elapsed - std.f64.ceil(elapsed) }
+}
+
+@export("wayz_jam_badge")
+pub fn traffic_badge(mut out: [f64], x: f64, y: f64, scale: f64, time: f64) -> u32 {
+    if out.len < 128 { return 0 }
+    let p = badge_start(mut out, x, y, scale)
+    p = badge_icon(mut out, p, 4.0, 100.0)
+    let beat = std.f64.max(0.0, std.f64.sin(time * 4.2))
+    let on = beat * beat
+    p = ink(mut out, p, 17.0, 89.0)
+    p = box_command(mut out, p, 9.0, -5.4, 4.0, 2.6, 3.0)
+    p = box_command(mut out, p, 9.0, 2.8, 4.0, 2.6, 3.0)
+    p = pair(mut out, p, 21.0, 5.0, 1.0)
+    p = pair(mut out, p, 21.0, 6.0, 89.0)
+    for i in 0..2 {
+        let u = if i == 0 { -4.0 } else { 4.0 }
+        p = ink(mut out, p, 1.0, on * 0.4)
+        p = circle(mut out, p, u, 1.6, 4.0, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, 115.0)
+        p = ink(mut out, p, 1.0, 1.0)
+        p = circle(mut out, p, u, 1.6, 1.9, 0.0, 7.0)
+        p = ink(mut out, p, 3.0, if on > 0.5 { 115.0 } else { 121.0 })
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+@export("wayz_upgrade_badge")
+pub fn medal_badge(mut out: [f64], x: f64, y: f64, scale: f64, time: f64, count: u32) -> u32 {
+    if out.len < 128 { return 0 }
+    let p = badge_start(mut out, x, y, scale)
+    p = ink(mut out, p, 14.0, std.f64.sin(time * 1.3) * 0.07)
+    p = badge_icon(mut out, p, 7.0, 122.0)
+    p = pen(mut out, p, 11.0)
+    p = ink(mut out, p, 38.0, 7.0)
+    let u = badge_cycle(time * 0.32) * 60.0 - 20.0
+    p = pen(mut out, p, 2.0)
+    p = pair(mut out, p, 6.0, u, -14.0)
+    p = pair(mut out, p, 7.0, u + 5.0, -14.0)
+    p = pair(mut out, p, 7.0, u - 6.0, 14.0)
+    p = pair(mut out, p, 7.0, u - 11.0, 14.0)
+    p = ink(mut out, p, 3.0, 123.0)
+    p = pen(mut out, p, 12.0)
+    if count > 1 {
+        let glyph = if count > 9 { 15.0 } else { 5.0 + count.to_f64() }
+        p = badge_letter(mut out, p, glyph, 0.0, 1.0, if count > 9 { 8.0 } else { 11.0 }, 89.0)
+    } else {
+        p = pen(mut out, p, 2.0)
+        for i in 0..2 {
+            let v = if i == 0 { -0.6 } else { 3.6 }
+            p = pair(mut out, p, 6.0, -3.2, v + 1.2)
+            p = pair(mut out, p, 7.0, 0.0, v - 2.0)
+            p = pair(mut out, p, 7.0, 3.2, v + 1.2)
+        }
+        p = pair(mut out, p, 4.0, 89.0, 2.2)
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+priv fn gate_frame(mut out: [f64], cursor: u64, pass: u64, held: bool, time: f64) -> u64 {
+    let p = badge_rod(mut out, cursor, pass, -15.5, 3.2, 94.0)
+    p = badge_rod(mut out, p, pass, 15.5, 3.2, 94.0)
+    p = badge_paint(mut out, p, pass, 0.0, 124.0, 0.0, 0.0)
+    if pass < 2 { return p }
+    let go = if held { 0.0 } else { badge_cycle(time * 0.7) * 2.4 - 0.8 }
+    p = pen(mut out, p, 2.0)
+    p = pair(mut out, p, 6.0, -11.0, -36.5)
+    p = pair(mut out, p, 7.0, -11.0, -28.5)
+    p = pair(mut out, p, 6.0, -6.0 + go, -32.5)
+    p = pair(mut out, p, 7.0, 9.0 + go, -32.5)
+    p = pair(mut out, p, 6.0, 4.5 + go, -36.5)
+    p = pair(mut out, p, 7.0, 9.0 + go, -32.5)
+    p = pair(mut out, p, 7.0, 4.5 + go, -28.5)
+    pair(mut out, p, 4.0, 1.0, 3.2)
+}
+
+priv fn gate_panels(mut out: [f64], cursor: u64, pass: u64, held: bool) -> u64 {
+    let p = cursor
+    for i in 0..2 {
+        let side = if i == 0 { -1.0 } else { 1.0 }
+        p = pen(mut out, p, 11.0)
+        p = pair(mut out, p, 13.0, side * 14.0, -13.0)
+        p = pair(mut out, p, 20.0, -side * (if held { 1.0 } else { 0.26 }), 1.0)
+        if !held {
+            p = box_command(mut out, p, 39.0, 1.0, 0.3, 0.0, 1.0)
+            p = pen(mut out, p, 0.0)
+            p = pen(mut out, p, 0.0)
+        }
+        p = badge_paint(mut out, p, pass, 1.0, 1.0, 0.0, 0.0)
+        if pass == 2 {
+            p = ink(mut out, p, 38.0, 1.0)
+            for j in 0..2 {
+                let v = j.to_f64() * 7.2
+                p = pen(mut out, p, 2.0)
+                p = pair(mut out, p, 6.0, v - 1.0, 5.0)
+                p = pair(mut out, p, 7.0, v + 3.0, -5.0)
+                p = pair(mut out, p, 7.0, v + 6.8, -5.0)
+                p = pair(mut out, p, 7.0, v + 2.8, 5.0)
+                p = ink(mut out, p, 3.0, 3.0)
+            }
+        }
+        p = pen(mut out, p, 12.0)
+    }
+    p
+}
+
+@export("wayz_gate")
+pub fn gate_badge(mut out: [f64], x: f64, y: f64, scale: f64, time: f64, wait: u32) -> u32 {
+    if out.len < 448 { return 0 }
+    let held = wait != 0
+    let p = badge_start(mut out, x, y, scale)
+    p = badge_shadow(mut out, p, 19.0, 3.0)
+    p = pen(mut out, p, 37.0)
+    p = gate_frame(mut out, p, 0, held, time)
+    p = gate_panels(mut out, p, 0, held)
+    for pass in 1..3 { p = gate_frame(mut out, p, pass, held, time) }
+    for pass in 1..3 { p = gate_panels(mut out, p, pass, held) }
+    if held {
+        let k = 0.5 + 0.5 * std.f64.sin(time * 3.0)
+        p = pair(mut out, p, 13.0, 19.0, -43.0 - k * 1.5)
+        p = badge_icon(mut out, p, 2.0, 1.0)
+        p = pen(mut out, p, 2.0)
+        p = pair(mut out, p, 6.0, -3.8, 0.4)
+        p = pair(mut out, p, 7.0, -1.0, 3.2)
+        p = pair(mut out, p, 7.0, 4.0, -3.0)
+        p = pair(mut out, p, 4.0, 2.0, 4.4)
+        p = ink(mut out, p, 1.0, 1.0 - k * 0.5)
+        p = pair(mut out, p, 4.0, 1.0, 1.9)
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}
+
+
+priv fn question_arm(mut out: [f64], cursor: u64, pass: u64, index: u64,
+                     count: f64, chosen: f64, phase: f64, time: f64) -> u64 {
+    let i = index.to_f64()
+    let side = if index % 2 == 0 { 1.0 } else { -1.0 }
+    let y = if count > 3.0 { -25.0 + i * 5.8 } else { -24.0 + i * 6.6 }
+    let gone = if chosen >= 0.0 && chosen != i { phase } else { 0.0 }
+    let sway = if chosen < 0.0 { std.f64.sin(time * 1.8 + i * 1.9) * 0.06 } else { 0.0 }
+    let length = 18.5 - 12.0 * gone
+    let h = 4.2 + (2.7 - 4.2) * gone
+    let p = pen(mut out, cursor, 11.0)
+    p = pair(mut out, p, 13.0, 0.0, y)
+    p = pair(mut out, p, 20.0, side, 1.0)
+    p = ink(mut out, p, 14.0, sway)
+    p = pen(mut out, p, 2.0)
+    p = pair(mut out, p, 6.0, 0.0, -h)
+    p = pair(mut out, p, 7.0, length - h, -h)
+    p = pair(mut out, p, 7.0, length, 0.0)
+    p = pair(mut out, p, 7.0, length - h, h)
+    p = pair(mut out, p, 7.0, 0.0, h)
+    p = pen(mut out, p, 24.0)
+    if pass == 2 {
+        let color = if chosen < 0.0 { 125.0 } else if chosen == i { 2.0 } else { 126.0 }
+        p = ink(mut out, p, 3.0, color)
+    } else {
+        p = pair(mut out, p, 4.0, if pass == 0 { 1.0 } else { 89.0 }, if pass == 0 { 5.0 } else { 2.4 })
+    }
+    p = pen(mut out, p, 12.0)
+    if pass != 2 || gone > 0.3 { return p }
+    let x = side * 8.5
+    if chosen != i { return badge_letter(mut out, p, i, x, y, 7.4, 89.0) }
+    p = pen(mut out, p, 2.0)
+    p = pair(mut out, p, 6.0, x - 3.0, y)
+    p = pair(mut out, p, 7.0, x - 0.8, y + 2.3)
+    p = pair(mut out, p, 7.0, x + 3.4, y - 2.4)
+    pair(mut out, p, 4.0, 1.0, 2.2)
+}
+
+@export("wayz_question")
+pub fn question_badge(mut out: [f64], x: f64, y: f64, scale: f64, time: f64,
+                      options: f64, answer: f64, age: f64) -> u32 {
+    if out.len < 576 { return 0 }
+    let count = bound(options, 2.0, 4.0)
+    let chosen = if answer == -1.0 { -1.0 } else { bound(answer, 0.0, count - 1.0) }
+    let a = 1.0 - bound(age / 0.7, 0.0, 1.0)
+    let fold = 1.0 - (a * a) * (a * a)
+    let v = if chosen < 0.0 { -36.0 + std.f64.sin(time * 2.6) * 0.8 } else { -36.0 }
+    let tint = if chosen < 0.0 { 128.0 } else { 129.0 }
+    let p = badge_start(mut out, x, y, scale)
+    p = badge_shadow(mut out, p, 8.0, 2.6)
+    p = pen(mut out, p, 37.0)
+    // All layers contribute to one white outline before the foreground
+    // passes. Folded choices are behind the post, selected ones in front.
+    for stage in 0..12 {
+        let layer = if stage < 4 { stage } else { (stage - 4) / 2 }
+        let pass = if stage < 4 { 0u64 } else { 1 + (stage - 4) % 2 }
+        if layer == 1 {
+            p = badge_rod(mut out, p, pass, 0.0, 3.0, 127.0)
+        } else if layer == 3 {
+            p = badge_paint(mut out, p, pass, 3.0, tint, 0.0, v)
+            if pass == 2 { p = badge_letter(mut out, p, 4.0, 0.0, v, 12.5, 1.0) }
+        } else {
+            for i in 0..4 {
+                if i.to_f64() >= count { break }
+                let behind = chosen >= 0.0 && chosen != i.to_f64()
+                if (layer == 0) == behind {
+                    p = question_arm(mut out, p, pass, i, count, chosen, fold, time)
+                }
+            }
+        }
+    }
+    p = pen(mut out, p, 12.0)
+    p.to_u32() + 1
+}

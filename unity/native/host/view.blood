@@ -1,0 +1,293 @@
+namespace host
+
+@derive(std.Json)
+pub struct NorthStar {
+    pub id: str,
+    pub goal: str,
+}
+@derive(std.Json)
+pub struct CameraCue {
+    pub id: str,
+    pub lens: str,
+    pub by: str,
+    pub at: f64,
+    pub until: f64,
+}
+@derive(std.Json)
+pub struct MapView {
+    @std.Json(omit_empty: true) pub signature: str,
+    pub rev: u64,
+    pub stars: Map<str,NorthStar>,
+    pub ranks: Map<str,str>,
+    pub idle: u64,
+    @std.Json(omit_empty: true) pub cue: Option<CameraCue>,
+}
+
+pub fn view_defaults(signature: str) -> MapView {
+    MapView { signature: signature.clone(), rev: 0, stars: Map.new(), ranks: Map.new(), idle: 35, cue: .None }
+}
+
+pub fn invalid_view(mut c: Conn) -> bool {
+    json_reply(mut c,"400 Bad Request","{\"error\":\"Check the waypoint, agent, lens and settings.\"}")
+}
+
+pub fn unavailable(mut c: Conn) -> bool {
+    json_reply(mut c,"503 Service Unavailable","{\"error\":\"Camera preferences unavailable\"}")
+}
+
+pub fn conflict(mut c: Conn) -> bool {
+    json_reply(mut c,"409 Conflict","{\"error\":\"Camera settings changed or the map is busy. Refresh before saving.\"}")
+}
+
+/// Fingerprint exactly the first line, newline included, as Wayz does.
+pub fn view_signature(cfg: Settings) -> str needs { std.os.Libc, std.sys.Fs } {
+    let fd = scoped_open(cfg.home,cfg.relative) catch { std.os.Errno { .. } => return "" }
+    defer std.os.close_quiet(move fd)
+    let data = std.bytes.Bytes.new()
+    let pos = 0u64
+    while pos < 4_194_304 {
+        let n = std.sys.Fs.read_at(fd,pos,16384,mut data) catch { std.sys.IoError { .. } => return "" }
+        if n == 0 { return "" }
+        let at = std.bytes.find_byte(data,pos,pos+n,'\n')
+        if at < pos + n {
+            let first = std.json.Cursor.new(data.view_range(0,at))
+            if (first.u64_or("n",0) ?? 0) == 0 { return "" }
+            let op = first.field("o") catch { std.json.Bad { .. } => return "" }
+            if (op.str_or("op","") ?? "") == "" { return "" }
+            return std.enc.hex_32(std.crypto.sha256(data.view_range(0,at+1)))
+        }
+        pos += n
+    }
+    ""
+}
+
+pub fn view_filename(mid: str) -> str {
+    let name = mid.clone()
+    name.push(".json")
+    name
+}
+
+pub fn view_read(root: std.os.DirFd, file: str, signature: str) -> Option<MapView> needs { std.os.Libc,std.sys.Fs } {
+    let dir = root.open_dir_at_nofollow("views") catch {
+        std.os.Errno { code } => {
+            if code == std.os.ENOENT { return .Some(view_defaults(signature)) }
+            return .None
+        }
+    }
+    defer std.os.DirFd.close_quiet(move dir)
+    let name: [u8] = file
+    let fd = dir.open_at_bytes(name,std.os.O_RDONLY | std.os.o_nofollow() | std.os.O_NONBLOCK,0) catch {
+        std.os.Errno { code } => {
+            if code == std.os.ENOENT { return .Some(view_defaults(signature)) }
+            return .None
+        }
+    }
+    defer std.os.close_quiet(move fd)
+    let st = fd.fstat() catch { std.os.Errno { .. } => return .None }
+    if !private_file(st) { return .None }
+    let body = std.sys.Fs.read_regular_bounded_fd(fd, 1_048_576) catch { std.sys.IoError { .. } => return .None }
+    let state = std.json.decode_bytes<MapView>(body.view_range(0,body.len())) catch { std.json.Bad { .. } => return .None }
+    if state.signature != signature { return .Some(view_defaults(signature)) }
+    .Some(move state)
+}
+
+pub fn view_save(root: std.os.DirFd, home: str, file: str, state: MapView) -> bool needs { std.os.Libc,std.sys.Fs,std.sys.Clock } {
+    let content = std.json.encode(state)
+    if content.len()>1_048_576 { return false }
+    root.mkdir_at_bytes("views",448) catch {
+        std.os.Errno { code } => { if code != std.os.EEXIST { return false } }
+    }
+    if !expected_location(home,"/views") { return false }
+    let dir = root.open_dir_at_nofollow("views") catch { std.os.Errno { .. } => return false }
+    defer std.os.DirFd.close_quiet(move dir)
+    let path = home.clone()
+    path.push("/views/")
+    path.push(file)
+    store_text(dir,file,path,content)
+}
+
+priv fn store_text(dir: std.os.DirFd, file: str, path: str, content: str) -> bool needs { std.os.Libc,std.sys.Fs,std.sys.Clock } {
+    // DirFd.rename_at_bytes reports ENOSYS on Windows. The standard durable
+    // writer stages in the same private directory and closes before rename.
+    // Both names are derived from a validated map id, never a request path.
+    if std.os.target() is .Windows {
+        let bytes: [u8] = content
+        std.sys.Fs.write_durable(path,bytes,.Ordered) catch { std.sys.IoError { .. } => return false }
+        return true
+    }
+    let tmp = ".view-"
+    tmp.push(std.json.encode(std.sys.Clock.now()))
+    let tmp_name: [u8] = tmp
+    let dest: [u8] = file
+    let fd = dir.open_at_bytes(tmp_name,std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.o_nofollow(),384) catch { std.os.Errno { .. } => return false }
+    defer std.os.close_quiet(move fd)
+    let body: [u8] = content
+    try {
+        std.sys.Fs.write_all(fd,body)?
+        std.sys.Fs.sync(fd,.Ordered)?
+        dir.rename_at_bytes(tmp_name,dir,dest)?
+        dir.sync()?
+        true
+    } catch {
+        std.sys.IoError { .. } | std.os.Errno { .. } => {
+            dir.unlink_at(tmp,0) ?? ()
+            false
+        }
+    }
+}
+
+/// Resolve target and agent from the latest map, including changes and drops.
+pub fn valid_target(cfg: Settings, target: str, agent: str) -> bool needs { std.os.Libc,std.sys.Fs } {
+    let .Some(bytes) = scoped_read(cfg.home,cfg.relative,33_554_432) else { return false }
+    let seats: Map<str,str> = Map.new()
+    let known = agent == ""
+    let offset = 0u64
+    while offset < bytes.len() {
+        let nl = std.bytes.find_byte(bytes,offset,bytes.len(),'\n')
+        if nl == bytes.len() { break }
+        let row = std.json.Cursor.new(bytes.view_range(offset,nl))
+        offset = nl + 1
+        let item = row.field("o") catch { std.json.Bad { .. } => continue }
+        let op = item.str_or("op","") ?? ""
+        if op == "crew" && (item.str_or("name","") ?? "") == agent { known = true }
+        if op != "place" && op != "change" && op != "drop" { continue }
+        let id = item.str_or("id","") ?? ""
+        if id == "" { continue }
+        if op == "drop" { let _ = seats.remove(id.clone()); continue }
+        if op == "change" && !seats.contains(id) { continue }
+        let previous = seats.get_str(id) ?? ""
+        let owner = item.str_or("who",previous) ?? ""
+        seats.insert_str_view(id,move owner)
+    }
+    if target != "" && !seats.contains(target) { return false }
+    if known { return true }
+    let keys = seats.keys()
+    for i in 0..keys.len() {
+        if (seats.get_str(keys[i]) ?? "") == agent { return true }
+    }
+    false
+}
+
+pub fn camera_seconds(req: std.json.Cursor, fallback: u64) -> u64 {
+    let value = req.get_field("seconds") catch { std.json.Bad { .. } => return 0 }
+    let .Some(n) = value else { return fallback }
+    n.as_u64() ?? (std.num.parse_u64(n.as_str() ?? "") ?? 0)
+}
+
+pub fn goal_text(input: str) -> str {
+    let words = std.bytes.Bytes.new()
+    let space = false
+    let count = 0u64
+    for i in 0..input.len() {
+        let b = input.byte(i)
+        if b <= 32 { space = words.len() > 0; continue }
+        if b < 128 || b >= 192 {
+            if count >= 180 { break }
+            if space {
+                if count >= 179 { break }
+                words.push_byte(32)
+                count += 1
+                space = false
+            }
+            count += 1
+        }
+        words.push_byte(b)
+    }
+    let result = words.to_str() ?? ""
+    // Deliberately stricter than a free-form file. Retain normal paths, slash
+    // separators and Unicode, while declining common credential-shaped input.
+    let lower = std.text.ascii_lower_str(result)
+    let secrets = ["bearer ", "basic ", "authorization:", "token=", "token:", "token is ", "api key=", "api-key:", "api_key=", "password:", "password=", "passwd:", "secret=", "cookie:", "sk-", "github_pat", "ghp_", "ghs_", "ghr_", "gho_", "ghu_", "aiza", "akia", "eyj", "xox", "-----begin ", "?key=", "&key=", "?sig=", "?code=", "&code=", "signature=", "--secret ", "--token ", "--api-key ", "--password "]
+    for i in 0..secrets.len { if lower.contains(secrets[i]) { return "[redacted]" } }
+    if lower.contains("://") && lower.contains("@") { return "[redacted]" }
+    result
+}
+
+pub fn camera_action(cfg: Settings, mut state: MapView, req: std.json.Cursor, op: str, now: f64) -> bool needs { std.os.Libc,std.sys.Fs } {
+    let id = req.str_or("id","") catch { std.json.Bad { .. } => return false }
+    if id == "__proto__" || id == "constructor" || id.len() > 256 { return false }
+    if op == "idle" {
+        let seconds = camera_seconds(req,0)
+        if seconds < 5 || seconds > 600 { return false }
+        state.idle = seconds
+    } else if op == "clear" {
+        state.cue = .None
+    } else if op == "cue" {
+        let lens = req.str_or("lens","street") catch { std.json.Bad { .. } => return false }
+        let seconds = camera_seconds(req,12)
+        if seconds < 3 || seconds > 120 || id == "" { return false }
+        if lens != "wide" && lens != "street" && lens != "detail" { return false }
+        if id != "overview" && id != "north" && !valid_target(cfg,id,"") { return false }
+        state.cue = .Some(CameraCue { id: id.clone(),lens: lens.clone(),by: "You",at:now,until:now+seconds.to_f64() })
+    } else if op == "rank" {
+        let tier = req.str_or("tier","") catch { std.json.Bad { .. } => return false }
+        if id == "" || !valid_target(cfg,id,"") { return false }
+        if tier == "auto" { let _ = state.ranks.remove(id.clone()) }
+        else if tier == "critical" || tier == "high" || tier == "normal" || tier == "low" { state.ranks.insert_str_view(id,move tier) }
+        else { return false }
+    } else if op == "star" {
+        let agent = req.str_or("agent","") catch { std.json.Bad { .. } => return false }
+        if agent == "__proto__" || agent == "constructor" || agent.len() > 256 { return false }
+        let target = if id == "off" { "" } else { id.clone() }
+        if !valid_target(cfg,target,agent) { return false }
+        let goal = goal_text(req.str_or("goal","") ?? "")
+        if id == "off" || id == "" && goal == "" { let _ = state.stars.remove(agent.clone()) }
+        else { state.stars.insert_str_view(agent,NorthStar { id: id.clone(),goal:move goal }) }
+    } else { return false }
+    true
+}
+
+pub fn answer_view(mut c: Conn, mut state: MapView, now: f64) -> bool {
+    if state.cue is .Some(cue) && cue.until <= now { state.cue = .None }
+    state.signature = ""
+    json_reply(mut c,"200 OK",std.json.encode(state))
+}
+
+/// No writes on read requests. For edits, take the same map lock as the
+/// original application and recheck the current binding and revision in it.
+pub fn view_request(cfg: Settings, mut c: Conn, data: str) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+    let bytes: [u8] = data
+    let parser = std.json.Cursor.new(bytes)
+    parser.skip_value() catch { std.json.Bad { .. } => return invalid_view(mut c) }
+    if !parser.at_end() { return invalid_view(mut c) }
+    let req = std.json.Cursor.new(bytes)
+    if (req.str_or("map","") ?? "") != cfg.mid || field(binding(cfg.home),"mid") != cfg.mid { return wrong(mut c) }
+    let action = req.str_or("action","") catch { std.json.Bad { .. } => return invalid_view(mut c) }
+    let root = std.os.DirFd.open_dir_nofollow(cfg.home) catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.DirFd.close_quiet(move root)
+    let file = view_filename(cfg.mid)
+    let now = std.sys.Clock.wall().ns.to_f64() / 1_000_000_000.0
+    if action == "" {
+        let sig = view_signature(cfg)
+        if sig == "" { return unavailable(mut c) }
+        let .Some(state) = view_read(root,file,sig) else { return unavailable(mut c) }
+        return answer_view(mut c,mut state,now)
+    }
+    let rev = req.opt_u64("rev") catch { std.json.Bad { .. } => return invalid_view(mut c) }
+    let .Some(expected) = rev else { return conflict(mut c) }
+    if !expected_location(cfg.home,"/maps") { return unavailable(mut c) }
+    let maps = root.open_dir_at_nofollow("maps") catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.DirFd.close_quiet(move maps)
+    let basename = "."
+    basename.push(cfg.mid)
+    basename.push(".lock")
+    let name: [u8] = basename
+    let lock = maps.open_at_bytes(name,std.os.O_WRONLY | std.os.O_CREAT | std.os.O_NONBLOCK | std.os.o_nofollow(),384) catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.close_quiet(move lock)
+    let stat = std.sys.Fs.stat_fd(lock) catch { std.sys.IoError { .. } => return unavailable(mut c) }
+    if !(stat.kind is .File) || stat.nlink != 1 { return unavailable(mut c) }
+    let raw = lock.fstat() catch { std.os.Errno { .. } => return unavailable(mut c) }
+    if !private_file(raw) { return unavailable(mut c) }
+    std.sys.Fs.lock(lock,.ExclusiveNonBlocking) catch { std.sys.IoError { .. } => return conflict(mut c) }
+    if field(binding(cfg.home),"mid") != cfg.mid { return wrong(mut c) }
+    if action == "work" { return record_work(cfg,mut c,maps,req,expected,now) }
+    let signature = view_signature(cfg)
+    if signature == "" { return unavailable(mut c) }
+    let .Some(state) = view_read(root,file,signature) else { return unavailable(mut c) }
+    if expected != state.rev || state.rev >= 9007199254740991 { return conflict(mut c) }
+    if state.cue is .Some(cue) && cue.until <= now { state.cue = .None }
+    if !camera_action(cfg,mut state,req,action,now) { return invalid_view(mut c) }
+    state.rev += 1
+    if !view_save(root,cfg.home,file,state) { return unavailable(mut c) }
+    answer_view(mut c,mut state,now)
+}

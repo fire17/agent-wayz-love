@@ -1,0 +1,86 @@
+namespace drive
+
+/// Advance the replay clock in elapsed time or projected tour time. A binary
+/// search over the scale finds an idle interval without walking every gap.
+/// The same replay reducer handles endpoint, auto-pan and loop decisions.
+@export("wayz_playback")
+pub fn playback(axis: [f64], count: u32, curved: u32, mut out: [f64], flags: u32, now: f64, rate: f64, dt: f64, span: f64, left: f64, right: f64) -> u32 {
+    let n = count.to_u64()
+    if n < 2 || n > axis.len / 3 || out.len != 1 { return 0 }
+    let t = if rate != 0.0 { now + rate * dt } else {
+        let x = project_time(axis, count, curved, now) + span * dt / 55.0
+        project_time(axis, count, curved | 1, x)
+    }
+    let lo = 0.0f64
+    let hi = 0.0f64
+    if (flags & 2) != 0 {
+        let after = seek(axis[0..n], t).to_u64()
+        if after > 0 && after < n && axis[after] - axis[after - 1] >= 120.0 {
+            lo = axis[after - 1]
+            hi = axis[after]
+        }
+    }
+    replay(mut out, flags, t, left, right, axis[n - 1], lo, hi)
+}
+
+/// Scale invalidation and follow-live preserve the selected width. A short
+/// drive updates more often so a new map has a usable playhead immediately.
+@export("wayz_timeline_resize")
+pub fn timeline_resize(mut out: [f64], end: f64, previous: f64, a: f64, b: f64, pinned: u32) -> u32 {
+    if out.len < 2 { return 0 }
+    let delta = std.f64.abs(end - previous)
+    if previous != 0.0 && end >= previous && delta < 1.0 && (end >= 15.0 || delta <= 0.08) { return 0 }
+    out[0] = std.f64.max(0.01, end)
+    if pinned == 0 { return 1 }
+    out[1] = std.f64.max(0.0, out[0] - (b - a))
+    2
+}
+
+/// Produce the clamped screen percentage and return, stop and replay states.
+@export("wayz_timeline_cursor")
+pub fn timeline_cursor(axis: [f64], count: u32, curved: u32, mut out: [f64], flags: u32, requested: f64, end: f64, left: f64, span: f64) -> u32 {
+    let n = count.to_u64()
+    if n < 2 || n > axis.len / 3 || out.len < 2 || span <= 0.0 { return 0 }
+    let t = std.f64.min(end, requested)
+    let x = (project_time(axis, count, curved, t) - left) / span
+    out[0] = t
+    out[1] = std.f64.clamp(x, 0.0, 1.0) * 100.0
+    let effects = 0u32
+    if x < 0.0 || x > 1.0 { effects = effects | 1 }
+    if (flags & 7) == 1 { effects = effects | 2 }
+    if (flags & 7) == 7 { effects = effects | 4 }
+    if ((flags & 8) == 0 || (effects & 4) != 0) && t >= axis[n - 1] - 0.001 { effects = effects | 8 }
+    effects
+}
+
+/// Set the expanded dock only when entering from a small or normal state.
+/// Returning from review restores the previous size and focus.
+@export("wayz_timeline_panel")
+pub fn timeline_panel(name: u32, flags: u32) -> u32 {
+    if name == 0 { return if (flags & 4) != 0 { 2 } else { 0 } }
+    let effects = 4u32
+    if (flags & 3) == 2 { effects = effects | 1 }
+    if name == 1 { effects = effects | 8 }
+    if name == 2 || name == 3 { effects = effects | 16 }
+    if name != 1 { effects = effects | 32 }
+    if name == 2 { effects = effects | 64 }
+    effects
+}
+
+/// Compact visible events in order. The browser owns Unicode search and
+/// object identity. Each row contains a lane code and a visibility mask.
+@export("wayz_timeline_filter")
+pub fn timeline_filter(mut rows: [f64], lane: u32, flags: u32) -> u32 {
+    if rows.len % 2 != 0 { return 0 }
+    let count = 0u64
+    for i in 0..rows.len / 2 {
+        let kind = rows[2 * i].to_u32()
+        let visible = rows[2 * i + 1].to_u32()
+        if (visible & 1) == 0 { continue }
+        if (flags & 1) != 0 && (visible & 2) == 0 { continue }
+        if lane != 0 && lane != kind && !(lane == 2 && kind == 3) { continue }
+        rows[count] = i.to_f64()
+        count += 1
+    }
+    count.to_u32()
+}

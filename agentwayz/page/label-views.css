@@ -1,0 +1,38 @@
+/* Only visible while comparing regional lettering. */
+body.label-compare :is(#av-bar,#av-status,#av-inset,#av-wide){visibility:hidden!important;pointer-events:none}
+#label-options{position:fixed;z-index:5;display:flex;align-items:center;gap:4px;padding:5px;background:var(--panel);
+ border-radius:14px;border:1px solid var(--line);color:var(--ink);box-shadow:var(--lift);pointer-events:auto}
+#label-options button{height:34px;min-width:32px;display:flex;align-items:center;justify-content:center;gap:6px;
+ padding:0 8px;color:inherit;font-size:12px;font-weight:550;white-space:nowrap;border-radius:9px}
+#label-options button:is(:hover,:focus-visible){background:var(--tray)}
+#label-options button[aria-pressed=true]{color:white;background:#1767db}
+#label-options .lv-group{display:flex;background:var(--tray);border-radius:9px}
+#label-options .lv-group b{font-size:12px;font-weight:700;opacity:.76}
+#label-options output{font-size:12px;color:var(--soft);min-width:46px;font-variant-numeric:tabular-nums;text-align:center}
+#label-options.tight .lv-group button{padding:0 5px;gap:4px}
+#label-options.tight output{display:none}
+#label-options.short .lv-group button b{display:none}
+#label-options.mini .lv-group button b{display:inline}
+@media(max-width:340px){#label-options.mini .lv-group span{display:none}}
+#label-options.mini .lv-group button:not([aria-pressed=true]) span,#label-options.mini #label-run span{display:none}
+#label-options.mini button{padding:0 5px}
+#label-options.mini{gap:1px}
+#label-options #label-run{color:var(--key)}
+#label-options #label-run[aria-pressed=true]{color:var(--ink);background:var(--tray)}
+#label-run i{width:0;height:0;border:6px solid transparent;border-left:10px solid currentColor;border-right:0}
+#label-run[aria-pressed=true] i{border:0;width:10px;height:10px;background:currentColor;border-radius:1px}
+#label-options .av-icon{width:16px;height:16px}
+#label-options button:focus-visible,#region-names button:focus-visible{outline:2px solid #2277f4;outline-offset:2px}
+#region-names{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+#region-names button{position:absolute;left:0;top:0;padding:0;border:0;background:transparent;color:#3e5064;
+ transform-origin:0 0;display:grid;align-content:center;justify-items:center;text-align:center;cursor:pointer;
+ white-space:pre;line-height:1.14;pointer-events:auto;box-shadow:none;text-shadow:0 0 3px white;
+ -webkit-text-stroke:3px rgba(255,255,255,.95);paint-order:stroke fill}
+#region-names b{font:inherit;line-height:1.14}
+#region-names small{position:absolute;top:100%;left:50%;transform:translateX(-50%);
+ font-size:11px;font-weight:500;line-height:1.2;white-space:nowrap;letter-spacing:0}
+#region-names[data-mode=roads] b{font-style:italic;color:#275953}
+#region-names[data-mode=focus] button{color:#26385c}
+#region-names button:is(.now,:focus-visible,:hover) :is(b,small){color:#085dd3}
+#region-names button:is(:hover,:focus-visible) b{text-decoration:underline;text-underline-offset:3px}
+body:has(#region-names:not([hidden])) #landmark-pins{display:none}

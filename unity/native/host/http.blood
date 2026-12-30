@@ -1,0 +1,242 @@
+namespace host
+
+pub fn header(mut c: Conn, status: str, mime: str, size: u64, location: str) {
+    c.outbox.push_str("HTTP/1.1 ")
+    c.outbox.push_str(status)
+    c.outbox.push_str("\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Type: ")
+    c.outbox.push_str(mime)
+    c.outbox.push_str("\r\nContent-Security-Policy: frame-ancestors 'self' ")
+    c.outbox.push_str(c.ancestor)
+    if c.asset {
+        c.outbox.push_str("; sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'\r\nCross-Origin-Resource-Policy: same-origin")
+        if c.download != "" {
+            c.outbox.push_str("\r\nContent-Disposition: attachment; filename*=UTF-8''")
+            c.outbox.push_str(c.download)
+        }
+    }
+    if !c.stream {
+        c.outbox.push_str("\r\nContent-Length: ")
+        c.outbox.push_u64(size)
+    }
+    if location != "" {
+        c.outbox.push_str("\r\nLocation: ")
+        c.outbox.push_str(location)
+    }
+    c.outbox.push_str("\r\n\r\n")
+}
+
+pub fn json_reply(mut c: Conn, status: str, text: str) -> bool {
+    header(mut c, status, "application/json", text.len(), "")
+    c.outbox.push_str(text)
+    true
+}
+
+pub fn wrong(mut c: Conn) -> bool {
+    json_reply(mut c,"403 Forbidden","{\"error\":\"Not permitted on this local drive\"}")
+}
+
+pub fn missing(mut c: Conn) -> bool {
+    json_reply(mut c,"404 Not Found","{\"error\":\"Unavailable\"}")
+}
+
+pub fn mime(path: str) -> str {
+    if path.ends_with(".html") { return "text/html; charset=utf-8" }
+    if path.ends_with(".js") { return "text/javascript; charset=utf-8" }
+    if path.ends_with(".css") { return "text/css; charset=utf-8" }
+    if path.ends_with(".wasm") { return "application/wasm" }
+    if path.ends_with(".svg") { return "image/svg+xml" }
+    if path.ends_with(".png") { return "image/png" }
+    if path.ends_with(".webp") { return "image/webp" }
+    if path.ends_with(".woff2") { return "font/woff2" }
+    if path.ends_with(".woff") { return "font/woff" }
+    if path.ends_with(".ttf") { return "font/ttf" }
+    if path == "/source.json" || path == "/original/source.json" { return "application/json" }
+    ""
+}
+
+pub fn valid_path(path: str) -> bool {
+    if !path.starts_with("/") || path.len() > 350 || path.contains("//") || path.contains("/.") || path.contains("..") { return false }
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 { continue }
+        if b != '/' && b != '-' && b != '_' && b != '.' { return false }
+    }
+    true
+}
+
+pub fn serve_asset(cfg: Settings, mut c: Conn, path: str) -> bool needs { std.os.Libc, std.sys.Fs } {
+    let kind = mime(path)
+    if kind == "" || !valid_path(path) { return missing(mut c) }
+    let .Some(bytes) = scoped_read(cfg.root,path,16_777_216) else { return missing(mut c) }
+    if path == "/shared-routes.js" || path == "/original/shared-routes.js" {
+        let text = bytes.to_str() catch { std.Malformed { .. } => return missing(mut c) }
+        let code = text.replace("Selected conversations","Agents on this map")
+        header(mut c,"200 OK",kind,code.len(),"")
+        c.outbox.push_str(code)
+        return true
+    }
+    if path == "/index.html" || path == "/app.html" || path == "/original/index.html" || path == "/original/app.html" {
+        let text = bytes.to_str() catch { std.Malformed { .. } => return missing(mut c) }
+        let tag = "<script>window.LIVE="
+        tag.push(std.json.encode(cfg.secret))
+        tag.push("</script>")
+        let page = std.text.replace(text, "<!--live-->", tag)
+        header(mut c, "200 OK", kind, page.len(), "")
+        c.outbox.push_str(page)
+    } else {
+        header(mut c, "200 OK", kind, bytes.len(), "")
+        c.outbox.push_bytes(bytes.view_range(0, bytes.len()))
+    }
+    true
+}
+
+pub fn allowed(cfg: Settings, query: str) -> bool {
+    let found = false
+    let fields = std.text.split(query,"&")
+    for i in 0..fields.len() {
+        let pair = fields[i].split_once("=") catch { std.NotFound {} => return false }
+        if pair.before == "key" {
+            if found || pair.after != cfg.secret { return false }
+            found = true
+        }
+        if pair.before == "map" && pair.after != "" && pair.after != cfg.mid { return false }
+    }
+    found
+}
+
+// POSIX clock() measures CPU consumed across this process. Darwin and Linux
+// both report one million ticks per second on the supported 64-bit targets.
+pub shareable extern service Cpu {
+    priv fn used() -> i64 = "clock";
+}
+// Windows CRT clock() is wall time. GetProcessTimes supplies CPU time in
+// 100-ns units. Each of the four output times is a distinct FILETIME.
+@repr(C)
+@derive(Copy)
+priv struct FileTime { low: u32, high: u32 }
+
+@target(os: "windows")
+pub shareable extern service WinCpu {
+    priv fn times(proc: i64, mut start: FileTime, mut end: FileTime, mut kernel: FileTime, mut user: FileTime) -> i32 = "GetProcessTimes";
+}
+
+priv fn seconds(time: FileTime) -> f64 {
+    (time.high.to_f64() * 4294967296.0 + time.low.to_f64()) / 10000000.0
+}
+
+priv fn cpu_seconds() -> str needs { Cpu, WinCpu } {
+    if std.os.target() is .Windows {
+        let start = FileTime { low: 0, high: 0 }
+        let end = FileTime { low: 0, high: 0 }
+        let kernel = FileTime { low: 0, high: 0 }
+        let user = FileTime { low: 0, high: 0 }
+        // -1 is the current-process pseudo-handle, never owned by the caller.
+        let ok = WinCpu.times(-1i64, mut start, mut end, mut kernel, mut user)
+        if ok == 0 { return "null" }
+        return std.json.encode(seconds(kernel) + seconds(user))
+    }
+    let elapsed = Cpu.used()
+    if elapsed < 0 { "null" } else { std.json.encode(elapsed.to_f64() / 1_000_000.0) }
+}
+
+pub fn metrics(mut c: Conn) -> bool needs { Cpu, WinCpu, std.sys.Clock } {
+    let text = "{\"at\":"
+    text.push(std.json.encode(std.sys.Clock.now().to_f64() / 1_000_000_000.0))
+    text.push(",\"cpu\":")
+    text.push(cpu_seconds())
+    text.push(",\"peakMiB\":")
+    match std.perf.peak_rss_bytes() {
+        .Some(bytes) => text.push(std.json.encode(bytes.to_f64() / 1048576.0)),
+        .None => text.push("null"),
+    }
+    text.push("}")
+    json_reply(mut c,"200 OK",text)
+}
+
+pub fn take(cfg: Settings, mut c: Conn, mut cache: Tracks) -> bool needs { Cpu, WinCpu, std.os.Libc, std.sys.Clock, std.sys.Fs } {
+    if c.answered || c.inbox.len() > 16384 { return false }
+    let end = c.inbox.len()
+    if end < 4 { return true }
+    let finish = loop (i: u64 = 3) {
+        if i >= end { break 0u64 }
+        if c.inbox.byte(i) == 10 && c.inbox.byte(i-1) == 13 && c.inbox.byte(i-2) == 10 && c.inbox.byte(i-3) == 13 { break i - 3 }
+        continue(i+1)
+    }
+    if finish == 0 { return true }
+    let head = c.inbox.to_str_range(0, finish) catch { std.Malformed { .. } => return false }
+    let lines = std.text.split(head, "\r\n")
+    if lines.len() == 0 { return false }
+    c.ancestor = cfg.studio.clone()
+    let route_key = false
+    let other_site = false
+    let matched = false
+    let local = false
+    let length = 0u64
+    let sized = false
+    for i in 1..lines.len() {
+        let pair = lines[i].split_once(":") catch { std.NotFound {} => return false }
+        let key = std.text.ascii_lower_str(pair.before)
+        if key == "last-event-id" { c.last = std.num.parse_u64(pair.after.trim()) ?? 0 }
+        if key == "x-wayz-key" {
+            if route_key || pair.after.trim() != cfg.secret { c.answered = true; return wrong(mut c) }
+            route_key = true
+        }
+        if key == "sec-fetch-site" && pair.after.trim() != "same-origin" { other_site = true }
+        if key == "host" {
+            if matched || pair.after.trim() != cfg.addr { c.answered = true; return wrong(mut c) }
+            matched = true
+        }
+        if key == "origin" {
+            if local || pair.after.trim() != cfg.origin { c.answered = true; return wrong(mut c) }
+            local = true
+        }
+        if key == "content-length" {
+            if sized { return false }
+            length = std.num.parse_u64(pair.after.trim()) catch { std.Malformed { .. } | std.Overflow {} => return false }
+            sized = true
+        }
+        if key == "transfer-encoding" { return false }
+    }
+    c.answered = true
+    if !matched { return wrong(mut c) }
+    let request = std.text.split(lines[0], " ")
+    if request.len() != 3 { return wrong(mut c) }
+    let url = request[1].split_once("?") catch { std.NotFound {} => std.text.Pair { before: request[1].clone(), after: "" } }
+    let path = url.before.clone()
+    c.original = path.starts_with("/original/")
+    if request[0] == "POST" {
+        if path != "/view" && path != "/original/view" || !local || !allowed(cfg,url.after) { return wrong(mut c) }
+        if !sized || length == 0 || length > 8192 { return invalid_view(mut c) }
+        let begin = finish + 4
+        if end < begin + length {
+            c.answered = false
+            return true
+        }
+        if end != begin + length { return invalid_view(mut c) }
+        let body = c.inbox.to_str_range(begin,end) catch { std.Malformed { .. } => return invalid_view(mut c) }
+        return view_request(cfg,mut c,body)
+    }
+    if request[0] != "GET" || length != 0 { return wrong(mut c) }
+    c.expires = std.sys.Clock.now() + 15_000_000_000
+    if path.starts_with("/routes/") {
+        if !route_key || other_site { return wrong(mut c) }
+        return routes_get(cfg,mut c,mut cache,path,url.after)
+    }
+    if path == "/events" || path == "/original/events" {
+        if !allowed(cfg, url.after) { return wrong(mut c) }
+        c.stream = true
+        header(mut c,"200 OK","text/event-stream; charset=utf-8",0,"")
+        return advance(cfg, mut c, true)
+    }
+    if path == "/landmark" || path == "/original/landmark" { return landmark(cfg, mut c, url.after) }
+    if path == "/host-metrics" { return metrics(mut c) }
+    if path == "/studio" || path == "/inspect" {
+        let dest = cfg.studio.clone()
+        dest.push(if cfg.studio == cfg.origin { "/resources.html" } else { "/" })
+        header(mut c,"302 Found","text/plain",0,dest)
+        return true
+    }
+    if path == "/" || path == "/original/" { path.push("index.html") }
+    if path == "/compare" { path = "/twin.html" }
+    serve_asset(cfg, mut c, path)
+}

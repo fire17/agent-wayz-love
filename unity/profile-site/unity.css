@@ -1,0 +1,29 @@
+#wayz-nav #unity-open { background:var(--key);color:white; flex-shrink:0; min-width:50px }
+#wayz-nav #unity-open:hover{filter:brightness(.9)}
+#unity{box-sizing:border-box;position:fixed;inset:0;margin:auto;max-height:calc(100dvh - 36px);width:min(440px,calc(100vw - 22px));max-width:none;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;box-shadow:0 12px 50px #1d34542b;overscroll-behavior:contain;font:14px/1.45 Rubik,system-ui,sans-serif}
+#unity::backdrop{background:#13213750;backdrop-filter:blur(2px)}
+#unity :is(h2,h3,p){margin:0;overflow-wrap:anywhere;white-space:normal}
+#unity h2{font-size:20px}
+#unity h3{font-size:15px;font-weight:600}
+#unity :is(p,small){font-size:13px;color:var(--soft)}
+#unity #unity-form{padding:15px 0}
+#unity :is(button,input,select){box-sizing:border-box;display:inline-block;min-height:36px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:7px 10px;font:inherit}
+#unity button{font-weight:500;cursor:pointer}
+#unity button:hover{filter:brightness(.93)}
+#unity :is(input,select,button,a):focus-visible{outline:2px solid var(--key);outline-offset:2px}
+#unity :is(.u-line,.u-head,.u-footer){display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#unity :is(.u-head,.u-footer,.u-summary){justify-content:space-between}
+#unity input:not([type=checkbox]){width:100%;margin:5px 0 8px}
+#unity label{font-weight:500}
+#unity label:not(.u-text){display:flex;align-items:center;flex:1;gap:6px;padding-inline:5px;font-size:13px}
+#unity input[type=checkbox]{width:16px;min-height:16px;accent-color:var(--key);margin:0}
+#unity .u-primary{background:var(--key);color:white;border-color:transparent}
+#unity section{padding:12px 0;border-bottom:1px solid var(--line)}
+#unity section .u-line{margin-top:6px}
+#unity .u-summary{border-block:1px solid var(--line);padding:6px 0;font-weight:500}
+#unity .u-summary button{min-height:30px;border:0;color:var(--key);font-size:13px}
+#unity-feedback:not(:empty){padding-top:10px;font-weight:500}
+#unity .u-footer{padding-top:14px}
+#unity a{font-size:13px;color:var(--key)}
+@media(max-width:480px){#wayz-nav #wayz-home {font-size:0;padding-inline-end:0} #wayz-nav button{padding-inline:5px}#wayz-nav #unity-open{font-size:11px}}
+@media(max-width:352px){#wayz-nav button:nth-child(4) span {display:none}#wayz-nav #unity-open{min-width:40px}}

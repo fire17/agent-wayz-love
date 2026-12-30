@@ -1,0 +1,130 @@
+namespace drive
+
+// A lower rank wins when tightly spaced events share a pixel group.
+// Codes match the event lanes exported by tracks().
+priv fn glyph_rank(kind: u32) -> u32 {
+    if kind == 1 { return 0 }
+    if kind == 6 { return 1 }
+    if kind == 4 { return 2 }
+    if kind == 5 { return 3 }
+    if kind == 9 { return 4 }
+    if kind == 12 { return 5 }
+    if kind == 13 { return 6 }
+    if kind == 11 { return 7 }
+    if kind == 2 { return 8 }
+    if kind == 3 { return 9 }
+    100
+}
+
+/// Lay out an entire timeline lane. A four-word header is followed by four
+/// words per span (start/end, track, scratch) and two per marker (time, kind).
+/// Span output holds clipped pixel boundaries, or a negative track if hidden.
+/// Marker output holds projected X and a command. Zero means outside the view,
+/// 1 and 2 begin a group and a trace, 3 and 4 append, 5 updates the glyph.
+/// The first column is an immutable time projection from wayz_timescale.
+@export("wayz_lane")
+pub fn lane(axis: [f64], count: u32, curved: u32, mut rows: [f64], spans: u32, lane_code: u32, start: f64, end: f64, left: f64, view_span: f64, width: f64, w: f64, h: f64) -> u32 {
+    let n = spans.to_u64()
+    let offset = 4 + n * 4
+    if view_span <= 0.0 || rows.len < offset || rows.len % 2 != 0 { return 0 }
+    let tracks = 0u64
+    for i in 0..n {
+        let p = 4 + i * 4
+        let a = rows[p]
+        let b = rows[p + 1]
+        if a > end || b < start {
+            rows[p + 2] = -1.0
+            continue
+        }
+        let k = 0u64
+        while k < tracks && rows[7 + k * 4] > a { k += 1 }
+        if k == tracks { tracks += 1 }
+        rows[7 + k * 4] = b
+        rows[p + 2] = k.to_f64()
+        rows[p] = std.f64.max(-2.0, (project_time(axis, count, curved, a) - left) / view_span * width)
+        rows[p + 1] = std.f64.min(w + 2.0, (project_time(axis, count, curved, b) - left) / view_span * width)
+    }
+    let bands = std.f64.clamp(tracks.to_f64(), 1.0, 3.0)
+    rows[0] = tracks.to_f64()
+    rows[1] = bands
+    rows[2] = (h - 6.0) / bands
+    rows[3] = if bands > 1.0 && h >= 40.0 { 6.0 } else { h / 2.0 }
+    let bar = lane_code == 7 || lane_code == 8 || lane_code == 14 || lane_code == 15
+    let trace = lane_code == 16 && n > 0
+    let separation: f64 = if bar { 4.0 } else { 9.0 }
+    let cluster = 0.0f64
+    let tail = 0.0f64
+    let begun = false
+    let marked = false
+    let rank = 100u32
+    for i in 0..(rows.len - offset) / 2 {
+        let p = offset + 2 * i
+        let t = rows[p]
+        if t < start - 0.000001 || t > end + 0.000001 {
+            rows[p + 1] = 0.0
+            continue
+        }
+        let kind = rows[p + 1].to_u32()
+        let x = std.f64.min(w - 3.0, std.f64.max(3.0, (project_time(axis, count, curved, t) - left) / view_span * width))
+        rows[p] = x
+        if trace && (kind == 7 || kind == 8) {
+            if marked && x - tail < 4.0 {
+                rows[p + 1] = 4.0
+            } else {
+                rows[p + 1] = 2.0
+                tail = x
+                marked = true
+            }
+            continue
+        }
+        let priority = glyph_rank(kind)
+        if begun && x - cluster < separation {
+            if priority < rank {
+                rank = priority
+                rows[p + 1] = 5.0
+            } else { rows[p + 1] = 3.0 }
+        } else {
+            cluster = x
+            begun = true
+            rank = priority
+            rows[p + 1] = 1.0
+        }
+    }
+    if bar { 2 } else { 1 }
+}
+
+/// Convert the progress history to two stair-step paths in one pass over the
+/// selected window. The first point always starts at X zero with prior counts.
+@export("wayz_track_progress")
+pub fn progress_path(axis: [f64], count: u32, curved: u32, mut data: [f64], start: f64, end: f64, left: f64, view_span: f64, width: f64, height: f64) -> u32 {
+    if data.len < 3 || data.len % 3 != 0 || view_span <= 0.0 { return 0 }
+    data[0] = 0.0
+    data[1] = 0.0
+    data[2] = 0.0
+    let used = 1u64
+    let peak = 1.0f64
+    for i in 1..data.len / 3 {
+        let p = i * 3
+        let t = data[p]
+        if t > end { break }
+        let scope = data[p + 1]
+        let done = data[p + 2]
+        if t <= start {
+            data[1] = scope
+            data[2] = done
+            peak = 1.0
+        } else {
+            data[used * 3] = (project_time(axis, count, curved, t) - left) / view_span * width
+            data[used * 3 + 1] = scope
+            data[used * 3 + 2] = done
+            used += 1
+        }
+        peak = std.f64.max(peak, std.f64.max(scope, done))
+    }
+    for i in 0..used {
+        let p = 3 * i
+        data[p + 1] = height - 3.0 - data[p + 1] / peak * (height - 7.0)
+        data[p + 2] = height - 3.0 - data[p + 2] / peak * (height - 7.0)
+    }
+    used.to_u32()
+}

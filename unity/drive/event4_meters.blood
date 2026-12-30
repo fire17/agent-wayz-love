@@ -1,0 +1,33 @@
+namespace drive
+
+// A refusal can coexist with a historical state and must be counted separately.
+// Preserve as-of visibility by folding only the phrase columns at the cursor.
+@export("wayz_meters")
+pub fn meters(states: [u8], phrases: [u8], mut totals: [u32]) -> u32 {
+    if totals.len != 8 || states.len > 4096 || phrases.len > 65536 { return 0 }
+    for i in 0..8 { totals[i] = 0 }
+    for i in 0..phrases.len {
+        let b = phrases[i]
+        if b > 2 { return 0 }
+        if b > 0 { totals[0] += 1 }
+        if b == 2 { totals[1] += 1 }
+    }
+    for i in 0..states.len {
+        let b = states[i]
+        let state = b & 7
+        if b > 15 || state > 4 { return 0 }
+        totals[2] += 1
+        if state > 0 { totals[2 + state.to_u64()] += 1 }
+        if b & 8 != 0 { totals[7] += 1 }
+    }
+    1
+}
+
+test "mapped, reached, driving, waiting and blocked track refusals independently" {
+    let states: [u8;6] = [0,1,2,3,12,8]
+    let words: [u8;4] = [1,2,2,0]
+    let out: [u32;8] = [0;8]
+    assert meters(states,words,mut out) == 1
+    assert out[0] == 3 && out[1] == 2 && out[2] == 6 && out[7] == 2
+    for i in 3..7 { assert out[i] == 1 }
+}

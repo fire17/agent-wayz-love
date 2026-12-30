@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live routes · Agent Wayz</title>
+<link rel="stylesheet" href="/stack.css"><script defer src="/stack.js"></script>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="#158252"/><path d="M6 21 Q11 5 17 15 T27 11" fill="none" stroke="white" stroke-width="3.5" stroke-linecap="round"/></svg>Agent Wayz <span> / </span> Live routes</div>
+ <div id="network" role="status">Connecting…</div>
+</header>
+<div class="summary">
+ <div><h1 id="title">Routes</h1><p id="counts">Reading selected maps…</p></div>
+ <div id="period" role="group" aria-label="Shared time window">
+ <button data-min="15">15m</button><button data-min="60" aria-pressed="true">1h</button><button data-min="360">6h</button><button data-min="0">All</button></div>
+</div>
+<div id="notice" hidden></div>
+<div id="rows"></div>
+<footer><div class="key"><span class="tool">Tool calls</span><span class="request">Requests</span><span class="reply">Replies</span><span class="driving">Progress</span><span class="arrived">Reached</span><span class="blocked">Blocked</span><span class="waiting">Waiting</span><span class="plan">Plan</span></div><span>Local · Read only</span></footer>
+</main>
+<template id="lane">
+<article>
+ <section class="head">
+  <span class="number"></span><h2 dir="auto"></h2><span class="health"></span><span class="age"></span>
+  <a target="_blank" rel="noopener noreferrer">Open source ↗</a>
+ </section>
+ <div class="lane">
+  <div class="details">
+   <div class="numbers"><strong></strong><span class="progress"></span></div>
+   <div class="meter"></div><div class="line" dir="auto"></div>
+  </div>
+  <div class="plot" role="img"><canvas></canvas><div class="axis"></div><div class="cursor" hidden></div></div>
+ </div>
+ <details><summary></summary><ol></ol></details>
+</article>
+</template>
+</body>
+</html>

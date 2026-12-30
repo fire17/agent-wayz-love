@@ -1,0 +1,116 @@
+namespace drive
+
+// A predecessor is available, dependency depth, horizontal delta,
+// vertical delta. Prefer deepest first and break ties by distance.
+// Source order is the final tie breaker. Zero denotes a map start.
+priv fn best_source(rows: [f64]) -> u64 {
+    let winner = 0u64
+    let depth = 0.0f64
+    let distance = 0.0f64
+    for i in 0..(rows.len / 4) {
+        let k = i * 4
+        if rows[k] == 0.0 || (winner > 0 && rows[k + 1] < depth) { continue }
+        let d = path_distance(rows[k + 2], rows[k + 3])
+        if winner == 0 || rows[k + 1] > depth || d < distance {
+            winner = i + 1
+            depth = rows[k + 1]
+            distance = d
+        }
+    }
+    winner
+}
+
+@export("wayz_main_road")
+pub fn main_route(rows: [f64]) -> u32 {
+    if rows.len % 4 != 0 { return 0 }
+    best_source(rows).to_u32()
+}
+
+// Input records are prefixed by ten fields: destination index, count of
+// predecessor rows, count of named routes, visibility, live progress,
+// trouble, blocked state, retry state, backing state and start presence.
+// Retry and backing use 0 for unset, 1 for false, 2 for true.
+// Alternative births follow the predecessor rows, excluding the primary.
+@export("wayz_frame_roads")
+pub fn frame_roads(rows: [f64], mut out: [f64], learned: u32) -> u32 {
+    let p = 0u64
+    let k = 0u64
+    while k < rows.len {
+        if rows.len - k < 10 { return 0 }
+        let count = rows[k + 1].to_u32().to_u64()
+        let ways = rows[k + 2].to_u32().to_u64()
+        let alternatives = if ways > 1 { ways - 1 } else { 0u64 }
+        let base = k + 10
+        let end = base + 4 * count
+        if end + alternatives > rows.len { return 0 }
+        let primary = best_source(rows[base..end])
+        let birth = rows[k + 3]
+        let drive = rows[k + 4]
+        let hard = rows[k + 5] != 0.0 && ways > 1
+        let blocked = rows[k + 6] != 0.0
+        let retry = rows[k + 7] == 2.0
+        let backing = rows[k + 8] == 2.0
+        let around = hard && ((retry && !backing) || learned == 2)
+        for j in 0..(count + 1) {
+            if j == 0 {
+                if primary != 0 || rows[k + 9] == 0.0 { continue }
+            } else if rows[base + 4 * (j - 1)] == 0.0 { continue }
+            let lead = j == primary
+            let stalled = !lead && rows[k + 7] == 0.0 && blocked
+            if p + 10 > out.len { return 0 }
+            out[p] = rows[k]
+            out[p + 1] = j.to_f64()
+            out[p + 2] = 0.0
+            out[p + 3] = if lead && !around { 1.0 } else { 0.0 }
+            // Bad and shut flags distinguish unset, undefined, false and true.
+            out[p + 4] = 0.0
+            out[p + 5] = 0.0
+            if lead && hard {
+                out[p + 4] = if learned == 2 { 2.0 } else if blocked { 3.0 } else { rows[k + 7] + 1.0 }
+                out[p + 5] = if learned == 2 || blocked || retry { 3.0 } else { 2.0 }
+            } else if lead {
+                out[p + 4] = if blocked { 3.0 } else { rows[k + 8] + 1.0 }
+            }
+            out[p + 6] = if (lead && around) || stalled { 0.0 } else { drive }
+            out[p + 7] = birth
+            out[p + 8] = 0.0
+            out[p + 9] = if lead { 1.0 } else { 0.0 }
+            p += 10
+            if !lead { continue }
+            for a in 0..alternatives {
+                if p + 10 > out.len { return 0 }
+                let offset = 104.0 + 52.0 * (a / 2).to_f64()
+                let taken = around && a == 0
+                out[p] = rows[k]
+                out[p + 1] = j.to_f64()
+                out[p + 2] = (a + 1).to_f64()
+                out[p + 3] = if taken { 1.0 } else if hard && !around && learned == 0 { 2.0 } else { 0.0 }
+                out[p + 4] = 0.0
+                out[p + 5] = 0.0
+                out[p + 6] = if taken { drive } else { 0.0 }
+                out[p + 7] = if rows[end + a] != 0.0 { rows[end + a] } else { birth }
+                out[p + 8] = if a % 2 == 0 { offset } else { -offset }
+                out[p + 9] = if taken { 1.0 } else { 0.0 }
+                p += 10
+            }
+        }
+        k = end + alternatives
+    }
+    p.to_u32() + 1
+}
+
+/// These five values are shared by every room, stop, gate and driver in
+/// the frame. Only the terminal multiplier changes between destinations.
+@export("wayz_ground_sizes")
+pub fn ground_sizes(mut out: [f64], zoom: f64, beside: u32, grow: f64, rx: f64, ry: f64, end: f64, pace: f64) -> u32 {
+    if out.len < 5 || zoom <= 0.0 { return 0 }
+    let k = if beside != 0 { bound(0.5 / zoom, 1.0, grow) } else {
+        std.f64.max(1.0, bound(12.0 / zoom, 13.0, 21.0) / 17.0)
+    }
+    out[0] = rx * k
+    out[1] = ry * k
+    out[2] = rx * k * end
+    out[3] = ry * k * end
+    out[4] = pace * bound(0.85 / zoom, 0.85, 1.9)
+    1
+}

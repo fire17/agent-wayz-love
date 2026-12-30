@@ -1,0 +1,113 @@
+namespace drive
+
+// Times per row: duration, earliest release, start, finish.
+// Dependencies are 1-based indices in the author's order. Zero terminates a row.
+// Output per row: dispatch order (one-based), membership on the longest chain.
+// The final two words hold parallelism and the number of dispatched stops.
+@export("wayz_schedule")
+pub fn schedule(mut times: [f64], needs: [i32], mut result: [i32], lanes: u32) -> u32 {
+    let n = times.len / 4
+    // A compact row only needs the largest fan-in. Full-width callers still work.
+    let stride = if n == 0 { 0u64 } else { needs.len / n }
+    if n > 4096 || n * 4 != times.len || stride > n || needs.len != n * stride || result.len != 2 * n + 2 { return 0 }
+    for i in 0..result.len { result[i] = 0 }
+    let tail: Vec<f64> = Vec.filled(n, 0.0)
+    let ready = Vec.filled(n, false)
+    let remaining = Vec.filled(n, 0u64)
+    for i in 0..n {
+        if times[4 * i] < 0.0 { return 0 }
+        for j in 0..stride {
+            let parent = needs[i * stride + j]
+            if parent == 0 { break }
+            if parent < 0 || parent > n.to_i32() { return 0 }
+            remaining[parent.to_u64() - 1] += 1
+        }
+    }
+    // Backwards pass, accumulating downstream work once per edge.
+    let count = 0u64
+    for pass in 0..n {
+        let prev = count
+        for i in 0..n {
+            if ready[i] || remaining[i] != 0 { continue }
+            ready[i] = true
+            count += 1
+            tail[i] += times[4 * i]
+            for j in 0..stride {
+                let parent = needs[i * stride + j]
+                if parent == 0 { break }
+                let k = parent.to_u64() - 1
+                if tail[i] > tail[k] { tail[k] = tail[i] }
+                remaining[k] -= 1
+            }
+        }
+        if count == n { break }
+        if count == prev { return 0 }
+    }
+    let now = 0.0
+    let placed = 0u64
+    let last = n
+    for pass in 0..2000 {
+        if placed == n { break }
+        let busy = 0u32
+        let limit = now + 0.000001
+        for i in 0..n {
+            ready[i] = false
+            if result[2 * i] != 0 {
+                if times[i * 4 + 3] > limit { busy += 1 }
+                continue
+            }
+            if times[i * 4 + 1] > limit { continue }
+            ready[i] = true
+            for j in 0..stride {
+                let parent = needs[i * stride + j]
+                if parent == 0 { break }
+                let k = parent.to_u64() - 1
+                if result[2 * k] == 0 || times[k * 4 + 3] > limit { ready[i] = false; break }
+            }
+        }
+        while lanes == 0 || busy < lanes {
+            let best = n
+            for i in 0..n {
+                if ready[i] && (best == n || tail[i] > tail[best]) { best = i }
+            }
+            if best == n { break }
+            placed += 1
+            busy += 1
+            ready[best] = false
+            times[best * 4 + 2] = now
+            let finish = now + times[best * 4]
+            times[best * 4 + 3] = finish
+            result[best * 2] = placed.to_i32()
+            if last == n || finish > times[last * 4 + 3] { last = best }
+        }
+        let next = now
+        for i in 0..n {
+            let v = if result[2 * i] == 0 { times[i * 4 + 1] } else { times[i * 4 + 3] }
+            if v > limit && (next == now || v < next) { next = v }
+        }
+        if next == now { break }
+        now = next
+    }
+    while last != n {
+        result[2 * last + 1] = 1
+        let parent = n
+        for j in 0..stride {
+            let p = needs[last * stride + j]
+            if p == 0 { break }
+            let k = p.to_u64() - 1
+            if parent == n || times[k * 4 + 3] > times[parent * 4 + 3] { parent = k }
+        }
+        last = parent
+    }
+    for i in 0..n {
+        if result[2 * i] == 0 { continue }
+        let width = 0i32
+        let start = times[i * 4 + 2]
+        for j in 0..n {
+            if result[2 * j] != 0 && times[j * 4 + 2] <= start && times[j * 4 + 3] > start { width += 1 }
+        }
+        if width > result[2 * n] { result[2 * n] = width }
+    }
+    result[2 * n + 1] = placed.to_i32()
+    1
+}

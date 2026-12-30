@@ -1,0 +1,15 @@
+__pycache__/
+.DS_Store
+*.pyc
+*.log
+*.jsonl
+node_modules/
+.blood/
+.blood-db/
+.workspace/
+*.exe
+*.profraw
+unity/unity-host
+unity/unity-profile
+checks/
+playwright-report/

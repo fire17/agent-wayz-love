@@ -1,0 +1,95 @@
+name: Portable Wayz
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sdk_run:
+        description: Successful Love portable run ID for native host builds
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-2025, target: windows-x86_64}
+          - {os: macos-15, target: macos-arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Validate intake, concurrency, placement, Rainbow and movement
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm ci --ignore-scripts --no-audit
+          npm test
+          python tests/portable.py
+          "PYTHON=$((Get-Command python).Source)" >> $env:GITHUB_ENV
+          $chrome = if ($IsWindows) { "$env:ProgramFiles/Google/Chrome/Application/chrome.exe" } else { '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }
+          if (!(Test-Path $chrome)) { throw "No browser at $chrome" }
+          "CHROME=$chrome" >> $env:GITHUB_ENV
+      - name: Check the live UI in Chrome
+        run: node tests/browser.cjs
+      - name: Fetch a verified SDK built from Love
+        if: github.event_name == 'workflow_dispatch' && inputs.sdk_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.sdk_run }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ($env:RUN -notmatch '^[0-9]+$') { throw 'Expected a run number' }
+          $build = gh api "repos/fire17/Love/actions/runs/$env:RUN" | ConvertFrom-Json
+          if ($build.head_branch -ne 'love' -or $build.event -ne 'push' -or $build.path -ne '.github/workflows/love-portable.yml' -or $build.conclusion -ne 'success') { throw 'Expected a successful Love branch build' }
+          $dest = Join-Path $env:RUNNER_TEMP 'sdk'
+          gh run download $env:RUN -R fire17/Love -n "love-$env:TARGET" -D $dest
+          Set-Location $dest
+          if ((Get-Content BUILD.txt)[0] -ne "Love $($build.head_sha)") { throw 'Revision mismatch' }
+          Get-Content SHA256SUMS | ForEach-Object {
+            $hash, $file = $_ -split '  ', 2
+            if ((Get-FileHash -LiteralPath $file).Hash -ne $hash) { throw "Invalid SDK file $file" }
+          }
+          if (!$IsWindows) { chmod +x bin/lovec }
+          "LOVE_KIT=$dest" >> $env:GITHUB_ENV
+      - name: Build and test the native Love application
+        if: github.event_name == 'workflow_dispatch' && inputs.sdk_run != ''
+        working-directory: unity
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node build-native.cjs
+          node test-unity.cjs
+          node test-incoming.cjs
+          Copy-Item "$env:LOVE_KIT/BUILD.txt" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch' && inputs.sdk_run != ''
+        with:
+          name: unity-${{ matrix.target }}
+          path: |
+            unity/unity-host
+            unity/unity-host.exe
+            unity/BUILD.txt
+            unity/profile-site/
+            unity/launch.cjs
+            unity/LICENSE
+            unity/THIRD-PARTY-NOTICES.md
+            unity/UNICODE-LICENSE.txt
+          if-no-files-found: error

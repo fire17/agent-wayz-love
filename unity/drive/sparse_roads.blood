@@ -1,0 +1,136 @@
+namespace drive
+
+// Rows are identical to wayz_roads. Offsets delimit each waypoint's direct
+// dependencies in author order. The returned list uses bit 12 to mark a
+// visible edge. Implicit sequences have no list entry and use row field 5.
+// Nothing depends on an input being stored in topological order.
+@export("wayz_sparse_roads")
+pub fn sparse_roads(mut points: [i32], offsets: [u32], mut parents: [u32]) -> u32 {
+    let n = points.len / 8
+    let m = parents.len
+    if n > 4096 || points.len != n * 8 || offsets.len != n + 1 || m > 16777216 { return 0 }
+    if offsets[0] != 0 || offsets[n].to_u64() != m { return 0 }
+    let tagged = Vec.filled(n + 1, false)
+    let used = Vec.filled(n, false)
+    let ends = Vec.filled(n, true)
+    for i in 0..n {
+        let k = row(i)
+        if points[k + 1] < -1 || points[k + 1] >= n.to_i32() { return 0 }
+        if points[k + 3] < -1 || points[k + 3] >= n.to_i32() { return 0 }
+        if offsets[i] > offsets[i + 1] || offsets[i + 1].to_u64() > m { return 0 }
+        if (points[k + 2] & 1) != 0 { tagged[(points[k + 1] + 1).to_u64()] = true }
+        points[k + 4] = 0
+        points[k + 5] = 0
+        points[k + 6] = 0
+        points[k + 7] = 0
+        for e in offsets[i].to_u64()..offsets[i + 1].to_u64() {
+            let j = parents[e].to_u64()
+            if j >= n { return 0 }
+            used[j] = true
+            if points[k + 1] == points[row(j) + 1] { ends[j] = false }
+        }
+    }
+    for i in 0..n {
+        let k = row(i)
+        if (points[k + 2] & 2) != 0 && !used[i] && offsets[i] == offsets[i + 1] && tagged[(points[k + 1] + 1).to_u64()] {
+            points[k + 4] = 1
+            ends[i] = false
+        }
+    }
+    // Build the reverse list with one slot for each explicit prerequisite,
+    // plus at most one virtual edge per root. Visit ancestors only at a join
+    // or when a reading-order link might introduce a loop. A work stack and
+    // generation numbers avoid both recursion and a square closure matrix.
+    let stop = m + n
+    let first = Vec.filled(n, stop)
+    let next = Vec.filled(stop, stop)
+    let child = Vec.filled(stop, 0u64)
+    let pending = Vec.filled(n, 0u64)
+    let work = Vec.filled(n, 0u64)
+    let seen = Vec.filled(n, n)
+    for i in 0..n {
+        let k = row(i)
+        let start = offsets[i].to_u64()
+        let end = offsets[i + 1].to_u64()
+        let count = end - start
+        let sequence = count == 0 && points[k + 4] == 0 && points[k + 3] >= 0
+        let size = 0u64
+        if count > 1 || (sequence && used[i]) {
+            // A direct parent is hidden only if some *other* direct
+            // parent reaches it. Seed the stack with grandparents.
+            let roots = if sequence { 1u64 } else { count }
+            for a in 0..roots {
+                let p = if sequence { points[k + 3].to_u64() } else { parents[start + a].to_u64() }
+                for b in offsets[p].to_u64()..offsets[p + 1].to_u64() {
+                    let j = (parents[b] & 4095).to_u64()
+                    if seen[j] != i { seen[j] = i; work[size] = j; size += 1 }
+                }
+            }
+            while size > 0 {
+                size -= 1
+                let p = work[size]
+                for b in offsets[p].to_u64()..offsets[p + 1].to_u64() {
+                    let j = (parents[b] & 4095).to_u64()
+                    if seen[j] != i { seen[j] = i; work[size] = j; size += 1 }
+                }
+            }
+        }
+        pending[i] = count
+        for e in start..end {
+            let p = parents[e].to_u64()
+            if seen[p] != i { parents[e] = parents[e] | 4096 }
+            child[e] = i
+            next[e] = first[p]
+            first[p] = e
+        }
+        if sequence && seen[i] != i {
+            let prev = points[k + 3].to_u64()
+            let h = row(prev)
+            if points[h + 4] == 0 && points[h] < points[k] {
+                let e = m + i
+                child[e] = i
+                next[e] = first[prev]
+                first[prev] = e
+                pending[i] = 1
+                points[k + 5] = 1
+            }
+        }
+    }
+    let tail = 0u64
+    for i in 0..n {
+        if pending[i] == 0 { work[tail] = i; tail += 1 }
+    }
+    let head = 0u64
+    while head < tail {
+        let p = work[head]
+        head += 1
+        let depth = points[row(p) + 6] + 1
+        let e = first[p]
+        while e != stop {
+            let i = child[e]
+            let h = row(i) + 6
+            if points[h] < depth { points[h] = depth }
+            pending[i] -= 1
+            if pending[i] == 0 { work[tail] = i; tail += 1 }
+            e = next[e]
+        }
+    }
+    if tail != n { return 0 }
+    let winner = Vec.filled(n + 1, n)
+    for i in 0..n {
+        if !ends[i] { continue }
+        let k = row(i)
+        let g = (points[k + 1] + 1).to_u64()
+        let h = row(winner[g])
+        if winner[g] == n || points[k + 6] > points[h + 6] || (points[k + 6] == points[h + 6] && points[k] > points[h]) {
+            winner[g] = i
+        }
+    }
+    for i in 0..n {
+        if !ends[i] { continue }
+        let k = row(i)
+        let h = row(winner[(points[k + 1] + 1).to_u64()])
+        if points[k + 6] == points[h + 6] && points[k] == points[h] { points[k + 7] = 1 }
+    }
+    1
+}

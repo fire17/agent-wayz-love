@@ -1,0 +1,95 @@
+namespace host
+
+/// A request can't supply a path. Only a numbered event in this map can
+/// identify a captured object, and only a valid digest permits its delivery.
+pub fn landmark_kind(filename: str) -> str {
+    let name = std.text.ascii_lower_str(filename)
+    if name.ends_with(".png") { return "image/png" }
+    if name.ends_with(".jpg") || name.ends_with(".jpeg") { return "image/jpeg" }
+    if name.ends_with(".gif") { return "image/gif" }
+    if name.ends_with(".webp") { return "image/webp" }
+    if name.ends_with(".mp3") { return "audio/mpeg" }
+    if name.ends_with(".wav") { return "audio/wav" }
+    if name.ends_with(".m4a") { return "audio/mp4" }
+    if name.ends_with(".mp4") { return "video/mp4" }
+    if name.ends_with(".webm") { return "video/webm" }
+    if name.ends_with(".pdf") { return "application/pdf" }
+    if name.ends_with(".html") || name.ends_with(".htm") { return "text/html" }
+    if name.ends_with(".md") || name.ends_with(".txt") || name.ends_with(".json") || name.ends_with(".csv") { return "text/plain" }
+    ""
+}
+
+pub fn asset_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > 255 || name.starts_with(".") { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b >= 128 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 { continue }
+        if b != '_' && (i == 0 || b != '.' && b != '(' && b != ')' && b != '+' && b != ' ' && b != '-') { return false }
+    }
+    true
+}
+
+pub fn asset_read(cfg: Settings, digest: str, name: str) -> Option<std.bytes.Bytes> needs { std.os.Libc, std.sys.Fs } {
+    {
+        let root = std.os.DirFd.open_dir_nofollow(cfg.home) catch { std.os.Errno { .. } => return .None }
+        defer std.os.DirFd.close_quiet(move root)
+        let files = root.open_dir_at_nofollow("landmarks") catch { std.os.Errno { .. } => return .None }
+        defer std.os.DirFd.close_quiet(move files)
+        let mapdir = files.open_dir_at_nofollow(cfg.mid) catch { std.os.Errno { .. } => return .None }
+        defer std.os.DirFd.close_quiet(move mapdir)
+        let blob = mapdir.open_dir_at_nofollow(digest) catch { std.os.Errno { .. } => return .None }
+        defer std.os.DirFd.close_quiet(move blob)
+        let text: [u8] = name
+        let fd = blob.open_at_bytes(text, std.os.O_RDONLY | std.os.o_nofollow() | std.os.O_NONBLOCK, 0) catch { std.os.Errno { .. } => return .None }
+        defer std.os.close_quiet(move fd)
+        let st = fd.fstat() catch { std.os.Errno { .. } => return .None }
+        if !private_file(st) { return .None }
+        let bytes = std.sys.Fs.read_regular_bounded_fd(fd, 33_554_432) catch { std.sys.IoError { .. } => return .None }
+        if bytes.len() == 0 { return .None }
+        if std.enc.hex_32(std.crypto.sha256(bytes.view_range(0, bytes.len()))) != digest { return .None }
+        return .Some(move bytes)
+    }
+}
+
+pub fn landmark(cfg: Settings, mut c: Conn, query: str) -> bool needs { std.os.Libc, std.sys.Fs } {
+    if !allowed(cfg, query) || field(binding(cfg.home),"mid") != cfg.mid { return wrong(mut c) }
+    let params = std.text.split(query, "&")
+    let wanted = 0u64
+    let download = false
+    let own = false
+    for i in 0..params.len() {
+        let pair = params[i].split_once("=") catch { std.NotFound {} => return wrong(mut c) }
+        if pair.before == "n" { wanted = std.num.parse_u64(pair.after) ?? 0 }
+        if pair.before == "download" { download = pair.after == "1" }
+        if pair.before == "map" { own = pair.after == cfg.mid }
+    }
+    if !own || wanted == 0 { return wrong(mut c) }
+    let .Some(bytes) = scoped_read(cfg.home,cfg.relative,33_554_432) else { return missing(mut c) }
+    let at = 0u64
+    while at < bytes.len() {
+        let nl = std.bytes.find_byte(bytes,at,bytes.len(),'\n')
+        if nl == bytes.len() { break }
+        let doc = std.json.Cursor.new(bytes.view_range(at,nl))
+        at = nl + 1
+        if (doc.u64_or("n",0) ?? 0) != wanted || (doc.str_or("kind","") ?? "") != "landmark" { continue }
+        let item = doc.field("asset") catch { std.json.Bad { .. } => return missing(mut c) }
+        let source = if download { item } else { item.field("preview") ?? item }
+        let name = source.str_or("name","") ?? ""
+        let format = source.str_or("mime","") ?? ""
+        let digest = source.str_or("digest","") ?? ""
+        if !asset_name(name) || format == "" || format != landmark_kind(name) || digest.len() != 64 || !std.enc.is_lower_hex(digest) { return missing(mut c) }
+        if format == "application/pdf" && !download { return missing(mut c) }
+        let .Some(data) = asset_read(cfg,digest,name) else { return missing(mut c) }
+        c.asset = true
+        let mime_type = format.clone()
+        if mime_type.starts_with("text/") { mime_type.push("; charset=utf-8") }
+        if download {
+            std.enc.push_percent(mut c.download, name, .Component)
+            mime_type = "application/octet-stream"
+        }
+        header(mut c,"200 OK",mime_type,data.len(),"")
+        c.outbox.push_bytes(data.view_range(0,data.len()))
+        return true
+    }
+    missing(mut c)
+}

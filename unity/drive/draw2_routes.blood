@@ -1,0 +1,113 @@
+namespace drive
+
+// Stable merge of depth and authored order. Ties retain input order.
+priv fn itinerary_before(cells: [f64], left: f64, right: f64) -> bool {
+    let a = 6 * left.to_u64()
+    let b = 6 * right.to_u64()
+    if cells[a] != cells[b] { return cells[a] < cells[b] }
+    cells[a + 1] <= cells[b + 1]
+}
+
+priv fn itinerary_order(cells: [f64], mut out: [f64]) {
+    let n = out.len / 2
+    for i in 0..n { out[i] = i.to_f64() }
+    let width = 1u64
+    while width < n {
+        let start = 0u64
+        while start < n {
+            let mid = if start + width > n { n } else { start + width }
+            let end = if mid + width > n { n } else { mid + width }
+            let a = start
+            let b = mid
+            for j in start..end {
+                if a < mid && (b >= end || itinerary_before(cells, out[a], out[b])) {
+                    out[n + j] = out[a]
+                    a += 1
+                } else {
+                    out[n + j] = out[b]
+                    b += 1
+                }
+            }
+            start = end
+        }
+        for j in 0..n { out[j] = out[n + j] }
+        width *= 2
+    }
+}
+
+/// Latest drive, step or block has priority over all arrivals, even if
+/// an arrival is newer. Return the first matching row in a timestamp tie.
+@export("wayz_route_focus")
+pub fn itinerary_focus(hits: [f64]) -> u32 {
+    if hits.len % 2 != 0 { return 0 }
+    let winner = 0u32
+    let active = false
+    let clock = 0.0f64
+    for i in 0..(hits.len / 2) {
+        let code = hits[i * 2]
+        let time = hits[i * 2 + 1]
+        let work = code == 1.0 || code == 2.0 || code == 3.0
+        if !work && (active || code != 4.0) { continue }
+        if winner == 0 || (work && !active) || time > clock {
+            winner = i.to_u32() + 1
+            active = work
+            clock = time
+        }
+    }
+    winner
+}
+
+/// Input columns: dependency depth, authored order, area handle, arrival
+/// flag, last operation and selected flag. The output starts with five
+/// words per row: stop, status, group length, arrivals, group selected.
+/// Only the first row of a group carries the group totals.
+@export("wayz_itinerary")
+pub fn itinerary(cells: [f64], mut out: [f64]) -> u32 {
+    let n = cells.len / 6
+    if n * 6 != cells.len || out.len < n * 12 { return 0 }
+    if n == 0 { return 1 }
+    let order = 5 * n
+    let areas = 6 * n
+    let keys = 10 * n
+    let ranks = 11 * n
+    let ids: [f64; 7] = [0.0, 1.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    // Group counters can double as merge scratch before grouping.
+    itinerary_order(cells, mut out[order..(areas + n)])
+    for i in areas..keys { out[i] = 0.0 }
+    let groups = 0u64
+    for j in 0..n {
+        let i = out[order + j].to_u64()
+        let k = 6 * i
+        let group = cells[k + 2].to_u64()
+        if group >= n { return 0 }
+        let a = areas + group * 4
+        if out[a] == 0.0 {
+            out[keys + groups] = a.to_f64()
+            groups += 1
+        }
+        out[ranks + j] = out[a]
+        out[a] += 1.0
+        out[a + 1] += cells[k + 3]
+        if cells[k + 5] > 0.0 { out[a + 2] = 1.0 }
+    }
+    let row = 0.0f64
+    for g in 0..groups {
+        let a = out[keys + g].to_u64()
+        out[a + 3] = row
+        row += out[a]
+    }
+    for j in 0..n {
+        let i = out[order + j].to_u64()
+        let k = i * 6
+        let a = areas + cells[k + 2].to_u64() * 4
+        let rank = out[ranks + j]
+        let dest = 5 * (out[a + 3] + rank).to_u64()
+        let op = cells[k + 4].to_u64()
+        out[dest] = i.to_f64()
+        out[dest + 1] = if op < 7 { ids[op] } else { 0.0 }
+        out[dest + 2] = if rank == 0.0 { out[a] } else { 0.0 }
+        out[dest + 3] = if rank == 0.0 { out[a + 1] } else { 0.0 }
+        out[dest + 4] = if rank == 0.0 { out[a + 2] } else { 0.0 }
+    }
+    1
+}

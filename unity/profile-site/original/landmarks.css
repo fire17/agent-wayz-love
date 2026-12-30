@@ -1,0 +1,65 @@
+#map-tools { display:flex; flex:none; border-bottom:1px solid var(--line); }
+#map-tools:has(#activity[hidden]):has(#landmark-key[hidden]) { display:none; }
+#map-tools #activity { min-width:0; flex:1; border-bottom:0; }
+#map-tools:has(#landmark-key:not([hidden])) #activity { padding-inline:12px; font-size:13.5px; }
+#map-tools:has(#landmark-key:not([hidden])) #activity[data-follow=true]::before { content:''; display:inline-block; width:7px; height:7px; background:#1da965; border-radius:50%; margin-right:6px; }
+#landmark-picker { display:none; }
+#landmark-key { display:flex; align-items:center; gap:7px; padding:10px 13px; font-size:14px; font-weight:600; color:var(--ink); }
+#activity:not([hidden]) + #landmark-key { border-left:1px solid var(--line); }
+#landmark-key:hover, #landmarks button:hover:not(#landmark-open), #landmark-save:hover { background:var(--tray); }
+#landmark-key svg { width:17px; height:17px; color:var(--key); }
+#landmark-key b, #landmark-total { font-size:12px; line-height:21px; min-width:21px; padding:0 6px; text-align:center; border-radius:7px; background:var(--tray); color:var(--soft); font-weight:600; }
+#landmark-pins { position:fixed; inset:0; z-index:2; pointer-events:none; overflow:hidden; }
+.landmark-pin { position:absolute; top:0; left:0; display:grid; place-content:center; height:29px; width:29px; padding:0; color:#432708; background:#ffca51; box-shadow:0 2px 7px #0f264450; border:2px solid white; border-radius:50% 50% 50% 3px; pointer-events:auto; }
+.landmark-pin:hover { background:#ffe59f; z-index:1; }
+.landmark-pin svg { width:17px; height:17px; stroke-width:2.3; }
+#card .attached-file { display:flex; gap:10px; align-items:center; width:100%; text-align:start; background:var(--tray); padding:9px 11px; color:var(--ink); border-radius:10px; margin:5px 0; font-size:14px; font-weight:500; overflow-wrap:anywhere; }
+.attached-file small { color:var(--key); font-size:11px; font-weight:700; }
+#landmarks { margin:auto; color:var(--ink); background:var(--panel); border:none; padding:0; width:min(94vw,1220px); height:min(84vh,830px); max-height:none; max-width:none; border-radius:20px; box-shadow:0 22px 80px #09152950; }
+#landmarks::backdrop { background:rgba(14,23,48,.47); backdrop-filter:blur(3px); }
+#landmarks[open] { display:grid; grid-template-rows:auto 1fr; overflow:hidden; }
+#landmarks header { padding:14px 18px 14px 22px; display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--line); }
+#landmarks h2 { font-size:20px; font-weight:650; letter-spacing:-.5px; }
+#landmarks header svg { width:22px; height:22px; color:var(--key); }
+#landmark-close { border-radius:10px; margin-left:auto; height:36px; width:36px; display:grid; place-items:center; }
+#landmarks #landmark-close svg { width:18px; color:var(--soft); }
+#landmark-body { display:grid; grid-template-columns:minmax(240px,25%) minmax(0,1fr); min-height:0; }
+#landmark-list { overflow:auto; padding:12px; border-right:1px solid var(--line); }
+#landmark-list button { display:flex; align-items:center; text-align:left; gap:12px; padding:12px; width:100%; border-radius:13px; margin-bottom:4px; }
+#landmark-list button[aria-pressed=true] { background:var(--tray); box-shadow:inset 0 0 0 1.5px var(--key); }
+#landmark-list button > span:last-child { min-width:0; }
+#landmark-list strong { font-weight:550; font-size:15px; line-height:1.28; overflow-wrap:anywhere; display:block; }
+#landmark-list small { color:var(--soft); font-size:12px; line-height:1.4; margin-top:4px; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#landmark-list img, #landmark-list .filetype { width:50px; height:50px; flex:none; border-radius:9px; object-fit:cover; object-position:left top; border:1px solid var(--line); }
+#landmark-list .filetype { display:grid; place-content:center; font-size:12px; font-weight:700; color:var(--key); background:var(--panel); }
+#landmark-detail { display:grid; grid-template-rows:1fr auto auto; min-height:0; min-width:0; }
+#landmark-stage { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:10px; min-height:0; min-width:0; background:var(--tray); padding:20px; text-align:center; overflow-wrap:anywhere; }
+#landmark-stage :is(img,video,audio) { max-width:100%; max-height:100%; object-fit:contain; border-radius:9px; box-shadow:0 3px 13px #101b3818; }
+#landmark-stage iframe, #landmark-stage pre { width:100%; height:100%; border:0; background:var(--panel); border-radius:10px; }
+#landmark-stage pre { white-space:pre-wrap; overflow:auto; font:14px/1.65 ui-monospace,monospace; padding:24px; text-align:start; }
+#landmark-stage iframe { pointer-events:none; background:white; }
+#landmark-detail footer { display:flex; align-items:center; padding:16px 20px; gap:10px; border-top:1px solid var(--line); }
+#landmark-caption { flex:1; min-width:0; overflow-wrap:anywhere; }
+#landmark-info strong { display:block; font-weight:600; font-size:16px; }
+#landmark-info p, #landmark-status { color:var(--soft); font-size:13px; }
+#landmark-back { font-size:13px; font-weight:500; padding:0; margin-top:4px; color:var(--key); text-align:left; overflow-wrap:anywhere; }
+#landmark-save, #landmark-open { font-size:14px; font-weight:600; border-radius:10px; display:inline-flex; align-items:center; justify-content:center; gap:7px; padding:10px 15px; text-decoration:none; }
+#landmark-save { border:1px solid var(--line); color:var(--ink); }
+#landmark-open { color:var(--key-ink); background:var(--key); }
+#landmark-open:hover { filter:brightness(1.08); }
+#landmark-detail svg { width:16px; height:16px; }
+#landmark-status:not(:empty) { padding:0 20px 12px; }
+@media(max-width:760px) {
+  #landmark-key { padding:6px 10px; gap:5px; font-size:13px; }
+  #landmarks { height:94dvh; }
+  #landmarks header { padding:8px 12px; }
+  #landmark-body { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  #landmark-list { display:none; }
+  #landmark-picker { display:block; min-width:0; background:var(--tray); border:0; color:var(--ink); margin:10px; border-radius:10px; font:500 15px Rubik,sans-serif; padding:10px; }
+  #map-tools:has(#landmark-key:not([hidden])) #activity { font-size:12px; padding-inline:7px; }
+  #landmark-stage { padding:8px; }
+  #landmark-stage pre { padding:12px; font-size:12px; }
+  #landmark-detail footer { padding:12px; flex-wrap:wrap; gap:7px; }
+  #landmark-caption { flex-basis:100%; }
+  #landmark-save, #landmark-open { flex:1; white-space:nowrap; padding:9px; font-size:13px; }
+}

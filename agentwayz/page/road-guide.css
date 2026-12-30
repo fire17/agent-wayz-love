@@ -1,0 +1,50 @@
+/* A single quiet line inside the existing drive pane. Expands only on request. */
+#road-guide{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  flex:none;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--panel) 55%,var(--tray))}
+#road-guide button{color:var(--soft);border-radius:8px;font-size:12px;min-height:34px}
+#road-guide button:focus-visible{outline-offset:-3px}
+#road-guide button:hover{color:var(--ink);background:var(--tray)}
+#road-guide .rg-toggle{display:flex;align-items:center;gap:8px;padding:6px 4px 6px 14px;text-align:left}
+#road-guide i{display:flex;color:var(--key)}
+#road-guide svg{width:17px;height:17px}
+#road-guide b{color:var(--ink);font-weight:600;white-space:nowrap}
+#road-guide .rg-toggle span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#road-guide .rg-toggle:after{content:'⌄';font-size:16px;line-height:1;margin-left:auto;transform:translateY(-3px)}
+#road-guide [aria-expanded=true]:after{transform:rotate(180deg)}
+#road-guide .rg-dismiss{font-size:20px;padding-inline:9px;margin-right:4px}
+#rg-details{grid-column:1/-1;padding:0 15px 7px 39px;font-size:13px;line-height:1.45;overflow:auto;max-height:min(136px,15vh)}
+#road-guide .rg-inspect{display:block;margin-top:4px;font-size:13px;font-weight:550;text-align:start;
+  color:var(--key);max-width:100%;padding:3px 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body.sr-on #road-guide{display:none}
+.rg-others summary{font-size:12px;color:var(--soft);cursor:pointer;padding:3px 5px}
+.rg-others button{display:block;text-align:start;overflow-wrap:anywhere}
+.rg-others summary:hover{color:var(--key)}
+@media(max-width:400px){
+ #road-guide .rg-toggle{gap:6px;padding-left:9px}
+ #rg-details{padding-left:16px}
+}
+@media(max-height:610px){
+ #words:has(#asks:not([hidden])) #road-guide{display:none}
+}
+
+/* The button follows the sixth bird. It keeps the canvas keyboard accessible. */
+#rg-bird{position:fixed;z-index:4;width:43px;height:43px;padding:0;border-radius:50%;background:transparent;cursor:pointer}
+#rg-bird:is(:hover,:focus-visible){outline:2px solid var(--key);outline-offset:-2px}
+#rg-bird.rg-ping::after{content:'!';position:absolute;right:-3px;top:-3px;width:16px;height:16px;line-height:16px;border-radius:50%;background:#fabe35;color:#28204a;border:2px solid white;font-size:12px;font-weight:bold}
+#rg-bird:is(:hover,:focus-visible)::before{content:'Road Guide';position:absolute;bottom:104%;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:650;padding:5px 9px;color:var(--ink);background:var(--panel);box-shadow:var(--lift);border-radius:7px}
+.rg-score{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:12px 0;color:var(--ink)}
+.rg-score div{display:flex;align-items:center;gap:7px;padding:8px 10px;background:var(--tray);border-radius:10px}
+.rg-score b{font-size:19px;font-variant-numeric:tabular-nums}
+.rg-score span{font-size:12px;color:var(--soft)}
+.rg-list{max-height:21vh;overflow:auto;margin:10px 0;overscroll-behavior:contain}
+#card .rg-list button{display:block;width:100%;text-align:start;border-bottom:1px solid var(--line);color:var(--key);padding:9px 4px;overflow-wrap:anywhere}
+#card .rg-list button:hover{background:var(--tray)}
+#card .rg-whole{background:var(--key);color:var(--key-ink);font-weight:550;padding:9px 12px;border-radius:10px;margin-top:10px}
+body:has(#av-wide:not([hidden])) #av-wide{transform:translateY(-34px)}
+@media(max-width:760px){#rg-bird{width:37px;margin-left:4px}}
+
+
+#rg-bird.rg-ping[data-pending]::after{content:attr(data-pending);top:-10px;right:0;
+  box-sizing:border-box;min-width:24px;width:auto;height:23px;padding:0 5px;line-height:19px;
+  font-variant-numeric:tabular-nums;box-shadow:0 2px 6px #1c326338}
+#rg-bird[data-pending]:is(:hover,:focus-visible)::before{content:attr(data-pending) ' to place';bottom:124%}

@@ -1,0 +1,195 @@
+namespace lanes
+
+priv fn clip(x: f64, low: f64, high: f64) -> f64 {
+    std.f64.min(high,std.f64.max(low,x))
+}
+
+@export("rw_tint")
+pub fn tint(score: u32) -> u32 {
+    let palette: [u32;6] = [0xe24b52,0xef8234,0xebba1b,0x11a576,0x2d79e5,0x8650d7]
+    if score > 5 { 0x98a9be } else { palette[score.to_u64()] }
+}
+
+// Geography inputs are CSS pixels before pan and zoom.
+@export("rw_space")
+pub fn space(mut out: [f64], w: f64, h: f64, bar: f64, dx: f64, singleton: u32, ax: f64, work_h: f64, scale: f64) -> u32 {
+    if out.len != 6 || w <= 0.0 || h <= 0.0 || scale <= 0.0 { return 0 }
+    let room = std.f64.max(182.0,h-bar-68.0)
+    out[0] = ax
+    out[1] = bar + room * 0.719 - h / 2.0
+    out[2] = bar + room * 0.239 - h / 2.0
+    out[3] = std.f64.min(258.0,room * 0.40)
+    out[4] = std.f64.max(268.0,std.f64.min(1180.0,std.f64.min(w - (if w < 680.0 { 30.0 } else { 125.0 }),if singleton != 0 { w } else { dx * 0.93 })))
+    out[5] = std.f64.min(room * 0.242,work_h * scale / 2.0)
+    1
+}
+
+// v = x, y, band, span, viewport width, zoom, screen offsets x/y.
+// The adapter passes nonempty chapter lengths in first-source order.
+@export("rw_layout")
+pub fn layout(v: [f64], counts: [u32], mut meta: [f64], mut boxes: [f64], mut stops: [f64], batches: u32, sample: u32, selected: u32) -> u32 {
+    let n = counts.len
+    if v.len != 8 || meta.len != 9 || n == 0 || n > 128 || boxes.len != 5*n || batches.to_u64() < n { return 0 }
+    let w = v[4]
+    let z = v[5]
+    let band = v[2]
+    let span = v[3]
+    if band <= 0.0 || w <= 0.0 || span < 268.0 || z <= 0.0 { return 0 }
+    let total = 0u64
+    for i in 0..n {
+        if counts[i] == 0 { return 0 }
+        total += counts[i].to_u64()
+    }
+    if total > 4096 || stops.len != total*14 { return 0 }
+    let narrow = w < 680.0
+    let dx = if narrow { 37.0 } else { 98.0 }
+    let room = span-dx
+    let stack = narrow && band >= 175.0 && batches <= 4 && sample == 0
+    let visible = if sample != 0 && w > 680.0 { std.f64.max(240.0,std.f64.min(span,w-472.0)) } else { span }
+    let offset = if sample != 0 && w > 680.0 { -std.f64.min(206.0,w*0.235) } else { 0.0 }
+    let extra = if sample != 0 && narrow { -band * 0.28 } else { 0.0 }
+    let count = n.to_f64()
+    let gap = std.f64.min(if narrow { 11.0 } else { 44.0 },room/(count*4.0))
+    let step = (visible-dx-(count-1.0)*gap)/(total.to_f64()+count*2.0)
+    if step <= 0.0 { return 0 }
+    let y = v[1]+std.f64.min(27.0,band*0.12)+extra
+    let pitch = std.f64.min(87.0,(band+15.0)/count)
+    let lane = if stack { std.f64.max(9.0,pitch*0.186) } else if narrow && sample != 0 { 15.0 } else { clip(band*0.125,12.0,32.0) }
+    let first = v[0]-visible/2.0+dx+offset
+    meta[0] = lane
+    meta[1] = first
+    meta[2] = y
+    meta[3] = if stack { 1.0 } else { 0.0 }
+    meta[4] = visible
+    meta[5] = offset
+    meta[6] = extra
+    let x = first
+    let dy: [f64;3] = [0.0,-0.72,0.52]
+    let thick = clip((if narrow { 0.18 } else { 0.29 }) / std.f64.sqrt(z),0.13,0.36)
+    let top = y
+    for i in 0..n {
+        let p = 5*i
+        let size = if stack { room-17.0 } else { step*(counts[i].to_f64()+2.0) }
+        let cy = if stack { y+pitch*(i.to_f64()-(count-1.0)*0.5) } else { y+dy[i%3]*lane }
+        if i == 0 || cy < top { top = cy }
+        if stack { x = first }
+        boxes[p] = x+size/2.0
+        boxes[p+1] = cy
+        boxes[p+2] = size
+        boxes[p+3] = size/counts[i].to_f64()
+        boxes[p+4] = clip((w-70.0)/size,1.3,3.0)
+        thick = std.f64.min(thick,boxes[p+3]/33.0)
+        x += size+gap
+    }
+    meta[7] = thick
+    meta[8] = top-lane*1.6-(if stack { 53.0 } else { 70.0 })/z
+    let index = 0u64
+    for i in 0..n {
+        let p = i*5
+        let stride = boxes[p+3]
+        let cy = boxes[p+1]
+        let start = boxes[p]-boxes[p+2]/2.0
+        for j in 0..counts[i].to_u64() {
+            let k = index*14
+            let px = start+stride*(j.to_f64()+0.5)
+            stops[k] = px
+            stops[k+1] = cy
+            stops[k+2] = px-stride*0.5
+            stops[k+3] = px+stride*0.5
+            stops[k+4] = cy-lane
+            stops[k+5] = cy+lane
+            stops[k+6] = v[6]+px*z
+            stops[k+7] = v[7]+cy*z
+            stops[k+8] = clip(stride*z,0.0,62.0)
+            stops[k+9] = (lane*2.0+thick*48.0)*z
+            stops[k+10] = thick*(if index+1 == selected.to_u64() { 26.0 } else { 18.0 })
+            stops[k+11] = if stride*z < 84.0 || lane*z < 18.0 || z < 1.18 && sample == 0 || stack { 0.0 } else { std.f64.min(173.0,stride*z-5.0) }
+            stops[k+12] = if sample == 0 && stride*z < 22.0 { clip(38.0/stride,1.8,10.0) } else { 0.0 }
+            stops[k+13] = i.to_f64()
+            index += 1
+        }
+    }
+    total.to_u32()
+}
+
+// Topmost rectangular pin target. Keyboard activation uses the selected row ID.
+@export("rw_hit")
+pub fn hit(stops: [f64], x: f64, y: f64) -> u32 {
+    if stops.len % 14 != 0 || stops.len > 4096 * 14 { return 0 }
+    let id = 0u32
+    for i in 0..(stops.len / 14) {
+        let p = i*14
+        let dx = x-stops[p+6]
+        let dy = y-stops[p+7]
+        let half = stops[p+8]/2.0
+        let tall = stops[p+9]/2.0
+        if dx >= -half && dx < half && dy >= -tall && dy < tall { id = i.to_u32()+1 }
+    }
+    id
+}
+
+test "six grades, missing and non-applicable stay separate from approval" {
+    assert tint(0) == 0xe24b52 && tint(1) == 0xef8234 && tint(2) == 0xebba1b
+    assert tint(3) == 0x11a576 && tint(4) == 0x2d79e5 && tint(5) == 0x8650d7
+    assert tint(255) == 0x98a9be
+}
+
+test "27 goals stack on a tall phone and use an independent hit table" {
+    let v: [f64;8] = [0.0,10.0,258.0,360.0,390.0,1.0,195.0,200.0]
+    let counts: [u32;3] = [13,4,10]
+    let meta: [f64;9] = [0.0;9]
+    let regions: [f64;15] = [0.0;15]
+    let pins: [f64;378] = [0.0;378]
+    assert layout(v,counts,mut meta,mut regions,mut pins,3,0,1) == 27
+    assert meta[3] == 1.0 && pins[10] > pins[24]
+    assert hit(pins,pins[6],pins[7]) == 1 && hit(pins,-500.0,0.0) == 0
+    assert layout(v,counts,mut meta,mut regions,mut pins,3,1,1) == 27
+    assert meta[3] == 0.0
+    v[5] = 0.0
+    assert layout(v,counts,mut meta,mut regions,mut pins,3,0,1) == 0
+}
+
+
+test "small demonstration stops follow the lane width without overlaps" {
+    let v: [f64;8] = [0.0,10.0,242.0,556.0,681.0,0.57,340.5,366.5]
+    let counts: [u32;3] = [13,4,10]
+    let meta: [f64;9] = [0.0;9]
+    let regions: [f64;15] = [0.0;15]
+    let pins: [f64;378] = [0.0;378]
+    assert layout(v,counts,mut meta,mut regions,mut pins,3,1,0) == 27
+    assert pins[8] < 5.0 && pins[8] > 0.0
+    for i in 0..27 {
+        assert hit(pins,pins[14*i+6],pins[14*i+7]) == i.to_u32()+1
+    }
+}
+
+// mode 0 = no label, 1 = contrast disc and label, 2 = missing-grade mark.
+// score 254 denotes not applicable. 255 denotes no supporting evidence yet.
+@export("rw_marker")
+pub fn marker(mut out: [f64], score: u32, enabled: u32, found: u32, radius: f64, zoom: f64, stride: f64, lane: f64) -> u32 {
+    if out.len != 3 || zoom <= 0.0 || found == 0 || radius <= 0.0 { return 0 }
+    if (enabled != 0 || radius * zoom >= 8.0) && stride * zoom >= 12.0 && lane * zoom >= 13.0 {
+        let disc = std.f64.max(6.25 / zoom,radius)
+        out[0] = disc
+        out[1] = std.f64.min(18.0/zoom,disc*1.56)
+        out[2] = 0.4/zoom
+        return 1
+    }
+    if score > 5 && radius*zoom >= 4.5 {
+        out[0] = 0.0
+        out[1] = std.f64.floor(radius*1.65+0.5)
+        out[2] = 0.0
+        return 2
+    }
+    0
+}
+
+test "high contrast, missing data and crowded stops have distinct labels" {
+    let result: [f64;3] = [0.0;3]
+    assert marker(mut result,4,1,1,5.0,1.0,13.0,14.0) == 1
+    assert result[0] == 6.25 && result[2] == 0.4
+    assert marker(mut result,4,0,1,5.0,1.0,13.0,14.0) == 0
+    assert marker(mut result,255,0,1,5.0,1.0,13.0,14.0) == 2
+    assert marker(mut result,3,1,1,5.0,1.0,8.0,14.0) == 0
+    assert marker(mut result,3,1,0,5.0,1.0,13.0,14.0) == 0
+}

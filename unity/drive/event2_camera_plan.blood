@@ -1,0 +1,146 @@
+namespace drive
+
+/// Rank active stops by need, recency, assignment and selected agent. A
+/// grade of zero is critical. The final ready check is requested only for
+/// planned rows that can have dependencies, to avoid probing an entire graph.
+@export("wayz_camera_rank")
+pub fn camera_rank(mut rows: [f64], t: f64) -> u32 {
+    if rows.len % 10 != 0 { return 0 }
+    for i in 0..rows.len / 10 {
+        let p = i * 10
+        let flags = rows[p].to_u32()
+        let age = t - rows[p + 1]
+        let present = (flags & 1) != 0
+        let arrival = (flags & 2) != 0
+        let need = (flags & 4) != 0
+        let file = (flags & 64) != 0
+        let assigned = rows[p + 3]
+        let tier = 3.0f64
+        let reason = 0u32
+        let weight = 0.0f64
+        if need {
+            tier = 0.0
+            reason = 1
+            weight = 95.0
+        } else if (flags & 8) != 0 {
+            tier = 0.0
+            reason = 2
+            weight = 90.0
+        } else if (flags & 16) != 0 {
+            tier = 2.0
+            reason = 3
+            weight = 30.0
+        } else if (flags & 32) != 0 && !arrival {
+            let active = present || age < 90.0
+            tier = if active { 1.0 } else { 2.0 }
+            reason = if active { 4 } else { 5 }
+            weight = if present { 78.0 } else { 51.0 }
+        } else if file && t - rows[p + 2] < 75.0 {
+            tier = 1.0
+            reason = 6
+            weight = 67.0
+        } else if arrival {
+            tier = if age < 35.0 { 2.0 } else { 3.0 }
+            reason = 7
+            weight = if age < 35.0 { 39.0 } else { 2.0 }
+        } else if (flags & 128) != 0 {
+            tier = 2.0
+            reason = 8
+            weight = 20.0
+        }
+        if (flags & 256) != 0 && age > 300.0 && weight >= 30.0 && reason != 6 {
+            reason = if need { 9 } else { 10 }
+            tier = 3.0
+            weight = 4.0
+        }
+        if assigned >= 0.0 { tier = assigned }
+        let selected = (flags & 512) != 0
+        let score = (4.0 - tier) * 120.0 + weight + if selected { 70.0 } else { 0.0 }
+        rows[p + 4] = tier
+        rows[p + 5] = reason.to_f64()
+        rows[p + 6] = score + std.f64.max(0.0, 25.0 - age)
+        rows[p + 7] = std.f64.max(if (flags & 1024) != 0 { rows[p + 1] } else { -1.0 }, if file { rows[p + 2] } else { -1.0 })
+        rows[p + 8] = if assigned >= 0.0 || (weight >= 30.0 && reason != 5) || (selected && weight > 2.0) { 1.0 } else { 0.0 }
+        rows[p + 9] = if reason == 0 && (flags & 2048) != 0 { 1.0 } else { 0.0 }
+    }
+    1
+}
+
+/// Select the next shot without sorting a new candidate pool each frame.
+/// Rows are already display ordered. Ties retain the current rank order.
+@export("wayz_camera_next")
+pub fn camera_next(rows: [f64], now: f64, pace: f64, since: f64, prior: f64) -> u32 {
+    if rows.len == 0 || rows.len % 5 != 0 { return 0 }
+    let count = rows.len / 5
+    let first = count
+    let current = count
+    for i in 0..count {
+        let p = 5 * i
+        if rows[p] == 0.0 { continue }
+        if first == count { first = i }
+        if rows[p + 4] != 0.0 { current = i; break }
+    }
+    if first == count { return 1 }
+    let top = rows[5 * first + 1]
+    if current == count { return first.to_u32() + 1 }
+    let tier = rows[5 * current + 1]
+    let previous = if prior >= 0.0 { prior } else { tier }
+    if top < previous { return first.to_u32() + 1 }
+    let dwell: f64 = if tier == 0.0 { 16.0 } else if tier == 1.0 { 12.0 } else if tier == 2.0 { 8.0 } else { 5.0 }
+    if now - since < dwell * pace { return current.to_u32() + 1 }
+    let best = first
+    let credit = 0.0f64
+    let found = false
+    let peers = 0u32
+    for i in 0..count {
+        let p = 5 * i
+        if rows[p] == 0.0 || rows[p + 1] > std.f64.min(3.0, top + 1.0) { continue }
+        peers += 1
+        if i == current { continue }
+        let divisor: f64 = if rows[p + 1] == top { 1.0 } else { 3.0 }
+        let value = (now - rows[p + 2]) / divisor + rows[p + 3] / 150.0
+        if !found || value > credit {
+            best = i
+            credit = value
+            found = true
+        }
+    }
+    if peers < 2 { first.to_u32() + 1 } else { best.to_u32() + 1 }
+}
+
+@export("wayz_camera_lens")
+pub fn camera_lens(mut out: [f64], kind: u32, width: f64, height: f64) -> u32 {
+    if out.len < 6 || out.len % 2 != 0 { return 0 }
+    if kind == 3 || kind == 4 {
+        let x = out[4]
+        let y = out[5]
+        let u = x
+        let v = y
+        for i in 3..out.len / 2 {
+            x = std.f64.min(x, out[i * 2])
+            y = std.f64.min(y, out[i * 2 + 1])
+            u = std.f64.max(u, out[i * 2])
+            v = std.f64.max(v, out[i * 2 + 1])
+        }
+        if kind == 4 {
+            let pad = std.f64.min(185.0, width * 0.28)
+            out[0] = x - pad
+            out[1] = y - 108.0
+            out[2] = u - x + 2.0 * pad
+            out[3] = v - y + 172.0
+        } else {
+            out[0] = x - 160.0
+            out[1] = y - 160.0
+            out[2] = u - out[0] + 145.0
+            out[3] = v - out[1] + 125.0
+        }
+        return 1
+    }
+    let zoom = if kind == 1 { 1.72 } else if kind == 2 { std.f64.clamp(width / 1200.0, 0.28, 0.64) } else { std.f64.clamp(width / 935.0, 0.58, 1.08) }
+    let anchor: f64 = if kind == 1 && width > 670.0 { 0.32 } else { 0.56 }
+    out[2] = width / zoom
+    out[3] = height / zoom
+    out[0] = out[4] - out[2] * anchor
+    out[1] = out[5] - out[3] * 0.57
+    1
+}
