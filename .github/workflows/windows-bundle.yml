@@ -1,0 +1,45 @@
+name: Windows portable bundle
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Check launcher, then build the offline ZIP
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node --test tests/launcher.test.cjs
+          python tools/package-windows.py "$env:RUNNER_TEMP/wayz.zip"
+      - name: Run the ZIP in a new profile without system runtimes
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP 'Map & נסיעה'
+          [IO.Compression.ZipFile]::ExtractToDirectory("$env:RUNNER_TEMP/wayz.zip", $test)
+          ./tests/windows-bundle.ps1 -App (Join-Path $test 'Agent Wayz Love')
+      - name: Prepare the clean archive without the synthetic profile
+        run: |
+          [IO.Compression.ZipFile]::ExtractToDirectory("$env:RUNNER_TEMP/wayz.zip", "$env:RUNNER_TEMP/distribution")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Agent-Wayz-Love-Windows-x64
+          path: ${{ runner.temp }}/distribution/
+          include-hidden-files: true
+          if-no-files-found: error

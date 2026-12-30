@@ -45,7 +45,7 @@ window.director=(()=>{
   dashboard.id='av-dashboard';
   document.body.append(bar,status,popup,inset,drawer,dashboard);
   const prefsKey=()=> 'wayz-camera:'+boardId;
-  const save=()=>{try{localStorage.setItem(prefsKey(),JSON.stringify(prefs));}catch{}};
+  const save=()=>{if(wayzSnapshot)return;try{localStorage.setItem(prefsKey(),JSON.stringify(prefs));}catch{}};
   function reset(S){
     story=S.story;boardId=story.id;cfg=empty();lastKey='';manual=shot=null;seen.clear();
     target=lastPick='';lastUpdate=lastRead=-10;returning=0;hold=false;start=now();previousPin=app.pinned;

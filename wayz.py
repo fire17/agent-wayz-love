@@ -1,4 +1,4 @@
-"""Agent Wayz Love. The portable path owns one foreground map and no background jobs."""
+"""Agent Wayz Love. Start a managed live map or open a foreground view."""
 from pathlib import Path
 import os
 import sys
@@ -11,6 +11,15 @@ def initialize(text):
     return follow.start(None, "navigator", text, False, launch_page=False)
 
 def main(args):
+    from agentwayz import onboarding
+    if not args:
+        print(f'First action · {onboarding.launcher()} start --request "Your real request"')
+        print("Use --stdin for exact multiline input. To return to a map, run start MAP.")
+        return
+    if args and args[0] in ("loveways","love-ways","agentic-ways","agent-wayz") and "--listen" not in args:
+        return onboarding.run(["start", *args[1:]])
+    if args and args[0] in onboarding.COMMANDS:
+        return onboarding.run(args)
     if args == ["init"]:
         print(initialize(sys.stdin.read()))
         return
@@ -35,8 +44,9 @@ def main(args):
             *board.DRIVE, "op", "guide", "sync", "update", "inbox", "layers", "phrases",
             "reroute", "brief", "rainbow", "view", "pause", "help", "--help", "-h"):
         if not follow.MAP.fullmatch(sys.argv[1]):
-            raise board.Refused("Use init and open MAP on Windows. Desktop capture and Bridge require a supported host.")
+            raise board.Refused("Use start --stdin or start MAP on Windows. Desktop capture and Bridge require a supported host.")
     cli.main()
+    onboarding.after(args)
 
 if __name__ == "__main__":
     try:

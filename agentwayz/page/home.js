@@ -41,6 +41,7 @@ window.wayzHome=(()=>{
   layout();
   const cameraKey=s=>s.id+'@'+s.t0;
   function save(S,force=false){
+    if(wayzSnapshot)return;
     if(!S?.cam?.ready||!app.pinned||S.story.routes||!S.story.board||geography.active()||labelViews.visible()||stationZoom.active()||active())return;
     if(!force&&performance.now()-lastWrite<1500)return;
     lastWrite=performance.now();

@@ -4,35 +4,45 @@ Watch a request become a route, inspect a dependency in Love, and see which user
 
 [![Portable Wayz](https://github.com/fire17/agent-wayz-love/actions/workflows/portable.yml/badge.svg)](https://github.com/fire17/agent-wayz-love/actions/workflows/portable.yml)
 
-## Open the map
+## Start a real session
 
-Install Python 3.12 or 3.13 and Node.js 22 or newer. On Windows use Python with the Python launcher. No package installation is needed to run the app. Extract the archive before starting it.
+Ask your agent to use **/loveways** and give it the task. Open this directory as the agent's project so it sees [AGENTS.md](AGENTS.md). If the client cannot discover skills, point it to that file. No stored agent memory is required.
 
-| | Windows | macOS |
-|---|---|---|
-| Start the example | Double-click **Start.cmd** | Open **Start.command** or run `sh Start.command` |
-| Terminal | `py -3 -X utf8 wayz.py demo` | `python3 -X utf8 wayz.py demo` |
-| Open the animation | Add `--incoming` | Add `--incoming` |
-
-Keep the terminal open. Use the map menu to replay Incoming requests. Zoom out for the route and Rainbow, then select a goal or the guide. Open `/inspect` on the same local origin for the Love Atlas model. The ride is fictional and disposable. Ctrl+C ends the foreground server.
-
-## Track your own work
-
-On Windows PowerShell run the following from this directory. Replace the example with your request. In another terminal use the printed ID with `sync`, `guide` and `inbox`.
+**Windows x64 portable** — extract the whole [tested Windows bundle](https://github.com/fire17/agent-wayz-love/actions/workflows/windows-bundle.yml) to a local folder. It includes Node, Python and the snapshot library. In PowerShell, replace the example with the actual task.
 
 ```powershell
-$map = 'Make the first screen available offline.' | py -3 -X utf8 wayz.py init
-$map
-py -3 -X utf8 wayz.py open $map
+.\Wayz.cmd start --request "Make the route readable offline."
 ```
 
-Use the same flow on macOS.
+**Source checkout** — install Python 3.12+ and Node.js 22+. For automatic private map previews install the pinned Playwright dependency with `npm ci --ignore-scripts`. Use an existing Chrome or Edge installation. Then run
 
 ```sh
-map=$(printf '%s' 'Make the first screen available offline.' | python3 -X utf8 wayz.py init)
-echo "$map"
-python3 -X utf8 wayz.py open "$map"
+node wayz.cjs start --request "Make the route readable offline."
 ```
+
+The command registers a local worker, opens a persistent map, checks the server, requests a visible view and returns the next action. The snapshot is a separate read-only render. Open the URL yourself if the shell cannot open a browser. The top half tracks goals and evidence after the first review. The route below tracks actual work.
+
+**Keep the printed map ID.** In the commands below replace MAP with that ID. Use `.\Wayz.cmd` on Windows or `node wayz.cjs` in a checkout.
+
+| When | Command |
+| --- | --- |
+| Verify the visible map is current | `check MAP --require-view` |
+| Reconnect after an interruption | `start MAP` |
+| Read the source behind each stop | `phrases MAP` |
+| Update the private preview | `snapshot MAP` |
+| Follow guide changes in a terminal | `watch MAP` |
+| Inspect a content-free diagnostic report | `diagnose MAP` |
+| Close the local server, keeping the journal | `stop MAP` |
+
+A chat ID, if supplied by Codex, is used locally to reuse the registration. Otherwise repeat the identical initial request from the same directory or use the saved ID. Use a distinct `--session NAME` for separate conversations with identical requests. A new request for the same map goes to `update MAP - --request-id ID` on stdin. No conversations are scanned. Prefer `start --stdin` for multiline text and private requests. [See the agent steps](skills/love-ways/SKILL.md).
+
+The manual workflow runs both guides on updates and check-ins. `watch` listens to the local event stream. A local map does not wake a sleeping model. Keep previews and journal files private. A paused map stays paused.
+
+You can also double-click `Start.cmd` or run `sh Start.command`. Enter a real task or paste a saved map ID. Give the ID to your agent in the same account to continue on that map.
+
+## Example only
+
+Run `node wayz.cjs demo` or `.\Wayz.cmd demo` for a fictional, temporary evening ride. The demo never connects an agent to a task.
 
 Manual journals stay outside the checkout in `~/.agent-wayz-love`. Set `AGENTWAYZ_HOME` to a separate private folder to isolate a project. The map binds to loopback. Only import requests you have permission to process. Keep credentials and raw journals private.
 

@@ -5,10 +5,14 @@ import time
 import types
 import webbrowser
 
+from . import view_receipt
+
 from . import server, board, follow, activity, captions, continuity, conversation, engine
 
 class View(server.Handler):
     def do_POST(self):
+        if self.path == '/view-receipt':
+            return view_receipt.receive(self)
         if self.headers.get('Origin')!='http://'+self.headers.get('Host',''):
             return self.reply(403,{'error':'Local requests only'})
         return super().do_POST()
@@ -30,12 +34,16 @@ class View(server.Handler):
         def emit(**value):
             self.wfile.write(b'data: '+json.dumps(value,ensure_ascii=False).encode('utf-8','replace')+b'\n\n')
             self.wfile.flush()
+        views = self.server.views
+        token = views.open() if views else None
         try:
             events=board.read(mid)
             cursor=events[-1]['n'] if events else 0
+            if views:
+                views.sent(token, cursor)
             emit(map=mid,events=events)
             emit(can=['shown','decide','update','follow','camera',*server.ASSETS],runs='love')
-            emit(ready=True,clock=time.time())
+            emit(ready=True,clock=time.time(), **({"viewStream": token} if views else {}))
             tracking=None
             seen=last=link_at=0
             project=''
@@ -46,6 +54,8 @@ class View(server.Handler):
                     events=board.read(mid,cursor)
                     if events:
                         cursor=events[-1]['n']
+                        if views:
+                            views.sent(token, cursor)
                         emit(map=mid,events=events)
                     seen=stamp
                 binding=follow.read()
@@ -68,8 +78,11 @@ class View(server.Handler):
                     last=time.monotonic()
                 time.sleep(.25)
         except (OSError,ConnectionError):return
+        finally:
+            if views:
+                views.close(token)
 
-def display(mid, show, incoming):
+def display(mid, show, incoming, *, observer=None):
     with follow.scoped(mid):
         binding = follow.read()
         if binding["mid"] != mid or (binding["runtime"] != "manual" and
@@ -79,9 +92,14 @@ def display(mid, show, incoming):
         server.APP = types.SimpleNamespace(key=secrets.token_hex(20), following=True, look_at=lambda *a: None)
         with server.LoopbackServer(0, View) as httpd:
             httpd.mid = mid
+            httpd.view_key = server.APP.key
+            httpd.views = view_receipt.Views(mid, observer) if observer is not None else None
             origin = "http://127.0.0.1:" + str(httpd.server_port)
             url = origin + "/" + ("?incoming=1" if incoming else "") + "#streets/live/" + mid
-            print(url, flush=True)
+            if observer is not None:
+                observer(dict(kind="ready", url=url, httpd=httpd))
+            else:
+                print(url, flush=True)
             if show:
                 webbrowser.open(url)
             httpd.serve_forever()

@@ -1,3 +1,3 @@
 #!/bin/sh
 cd "$(dirname "$0")" || exit 1
-exec sh bin/wayz demo
+exec node wayz.cjs start --prompt

@@ -44,12 +44,16 @@ jobs:
           npm test
           node unity/test-workspace.cjs
           python tests/portable.py
+          python tests/onboarding.py
           "PYTHON=$((Get-Command python).Source)" >> $env:GITHUB_ENV
           $chrome = if ($IsWindows) { "$env:ProgramFiles/Google/Chrome/Application/chrome.exe" } else { '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }
           if (!(Test-Path $chrome)) { throw "No browser at $chrome" }
           "CHROME=$chrome" >> $env:GITHUB_ENV
       - name: Check the live UI in Chrome
-        run: node tests/browser.cjs
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          node tests/browser.cjs
+          node tests/view-receipt.cjs
       - name: Fetch a verified SDK built from Love
         if: github.event_name == 'workflow_dispatch' && inputs.sdk_run != ''
         env:

@@ -1,6 +1,9 @@
 /* The page: a clock, the words on the left, the map behind everything, and whatever the person does with them. */
 'use strict';
 
+// Offscreen snapshots consume the stream without writing preferences or acknowledging it.
+const wayzSnapshot = new URLSearchParams(location.search).get('wayz_snapshot') === '1';
+if (wayzSnapshot) document.body.inert = true;
 const $ = s => document.querySelector(s), el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const canvas = $('#map'), over = $('#over'), ctx = canvas.getContext('2d'), octx = over.getContext('2d');
 const EXAMPLES = [...(window.LIVE ? [['live', 'Live']] : []), ['articles', window.LIVE ? 'Short' : 'Short request'], ['cart', 'A chat'], ['wayz', 'Recordings']];
@@ -436,6 +439,52 @@ function crew(S) {
 
 /* what an agent reports while it works, and what the guides note down: seen at once, but nothing that would have to be drawn faster */
 const QUIET = new Set(['step', 'wait', 'state', 'told', 'wake', 'note', 'crew', 'calm']);
+// A stream receipt only says which revision reached a visible live frame.
+// It cannot attest that a human or agent inspected the picture.
+function reportLiveFrame(stream) {
+  if (wayzSnapshot || /HeadlessChrome/i.test(navigator.userAgent)) return;
+  let revision = 0, last = -Infinity, seq = 0, pending = false;
+  const controller = new AbortController();
+  function send(visible) {
+    fetch('/view-receipt', {
+      method:'POST', keepalive:true, headers:{'X-Wayz-Key':window.LIVE},
+      body:JSON.stringify({map:app.board, stream, seq:++seq, visible, revision})
+    }).catch(() => {});
+  }
+  function hide() {
+    if (revision) send(false);
+    revision = 0;
+    last = -Infinity;
+  }
+  addEventListener('pagehide', hide, {signal:controller.signal});
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hide();
+  }, {signal:controller.signal});
+  function active(story) {
+    return document.visibilityState === 'visible' && !frameElement?.classList.contains('next') &&
+      story.board && app.board === story.id && app.pinned && !app.streamOffline &&
+      app.tracking !== 'Paused' && !app.faults && !window.IncomingDemo?.visible() &&
+      typeof LoveDrive !== 'undefined' && LoveDrive.log.frames > 0 && LoveDrive.log.graphs > 0;
+  }
+  return {
+    close() { controller.abort(); hide(); },
+    painted(story, at) {
+      if (!active(story)) return hide();
+      if (pending || at - last < (revision === story.last ? 10000 : 250)) return;
+      // The next frame runs after paint. A newer event needs its own draw.
+      const drawn = story.last;
+      pending = true;
+      requestAnimationFrame(() => {
+        pending = false;
+        if (controller.signal.aborted || story !== app.story || drawn !== story.last || !active(story)) return;
+        last = at;
+        revision = drawn;
+        send(true);
+      });
+    }
+  };
+}
+
 if (window.LIVE) {
   let lost = 0;
   const listen = () => {
@@ -469,12 +518,17 @@ if (window.LIVE) {
       if (d.pace || d.lying) takePace(d);
       if (d.launch) hearLaunch(d.launch);
       if (d.lying) picks.lying = d.lying;
+      if (wayzSnapshot && d.can) d.can = d.can.filter(cap => cap === 'follow');
       if (d.can?.includes('follow')) {
         document.body.classList.add('following');
         $('#say').placeholder = 'Add a change. The agent gets it';
         $('#send').textContent = 'Add to map';
       }
       if (d.can || d.ready || 'waits' in d) hearServer(d);
+      if (d.viewStream) {
+        app.receipt?.close();
+        app.receipt = reportLiveFrame(d.viewStream);
+      }
       if (d.ready) { app.opened = true; listMaps(); app.first?.(); }
     };
     from.onerror = () => { app.streamOffline = true; if (from.readyState === 2) { from.close(); setTimeout(listen, Math.min(5000, 400 * ++lost)); } };
@@ -571,6 +625,7 @@ function picture_(at) {
   const starGoal=S.story.board&&app.pinned&&window.director?.star().goal;
   const goal=starGoal?'★ '+starGoal:S.g.goal;
   const head = S.g.title + '|' + goal; if (app.head !== head) { app.head = head; $('#sign h1').textContent = S.g.title; $('#sign p').textContent = goal; $('#sign').dir = RTL.test(goal) ? 'rtl' : 'ltr'; $('#sign').hidden = !S.g.title; }
+  app.receipt?.painted(S.story, at);
 }
 /* The heartbeat of the page. A fault in one picture costs that picture and nothing else: the next one always comes, and everything can still be clicked */
 function frame(at) {
@@ -583,7 +638,7 @@ function frame(at) {
 
 const [startWorld, startExample, boardLink, startPanel, startRoutes] = location.hash.slice(1).split('/');
 const startBoard = /^agent-wa(?:ze|yz)$/.test(boardLink) ? 'agent-wayz' : boardLink;
-let kept = null; try { kept = JSON.parse(sessionStorage.getItem('wayz') || 'null'); } catch { /* starts afresh */ }
+let kept = null; if (!wayzSnapshot) try { kept = JSON.parse(sessionStorage.getItem('wayz') || 'null'); } catch { /* starts afresh */ }
 function start() {
   // A stale handover must never apply another board's clock or selection.
   if(kept && startBoard && kept.board!==decodeURIComponent(startBoard))kept=null;

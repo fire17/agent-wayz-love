@@ -308,6 +308,9 @@ def loose(mid, *, events=None):
     if not left:
         return []
     p = left[0]
+    if (board.HOME / "listener.json").is_file():
+        from .onboarding import launcher
+        return [f"Drafts needing a plan · {len(left)}. Run {launcher()} check {mid} for the next step."]
     return [f"Not sorted in yet, still as it was said: {', '.join(q['id'] + ' ' + board.quoted(board.short(q['title'], 60)) for q in left[:5])}{f' and {len(left) - 5} more' if len(left) > 5 else ''}. "
             f"If it says how something is to be done, put it with the waypoint it is about: wayz reroute {mid} {p['id']} WAYPOINT \"TITLE\". For a distinct outcome, name it, set its area with change and in, and check its real dependencies. "
             f"If it asks for nothing: wayz op {mid} '{json.dumps(dict(op='aside', at=p['said'], why='background'))}' '{json.dumps(dict(op='drop', id=p['id']))}'"]

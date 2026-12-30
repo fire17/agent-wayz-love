@@ -345,7 +345,11 @@ def run(args: list[str]) -> str:
                     if status != "Paused":
                         from . import captions, continuity
                         captions.resume(follow.read())
-                        session=(f"wayz open {mid}" if state["runtime"] == "manual" else follow.setup.start(False).splitlines()[0])
+                        if state["runtime"] == "manual":
+                            from .onboarding import launcher
+                            session = f"{launcher()} start {mid}"
+                        else:
+                            session = follow.setup.start(False).splitlines()[0]
                         main=continuity.destination(board.HOME)
                         status += " · " + (main+"\nSession detail · "+session if main else session)
                     # Use the same snapshot as the worker's incoming changes.
@@ -368,6 +372,8 @@ def run(args: list[str]) -> str:
                         elif placement and state["runtime"] == "codex" and inbox.allowed(events, state):
                             lines.insert(2, f"Love Bridge · no listener configured here. For requested Guide delivery use wayz guardian {mid} start.")
                         if hint:
+                            if state["runtime"] == "manual":
+                                hint = hint.replace("wayz ", launcher()+" ")
                             lines.append(hint)
                     if status == "Paused" or state["runtime"] == "manual" or name != state["name"]:
                         return "\n".join(lines)

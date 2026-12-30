@@ -13,11 +13,12 @@
 /* The page is always the newest one, without being reloaded. A new version is started out of sight with the state of the old one, and takes its place only
    once it has drawn itself without an error. A version that does not work is never seen: the old one simply stays. */
 let now = null, seen = '', tried = '';
+const snapshot = new URLSearchParams(location.search).get('wayz_snapshot') === '1';
 function open_(first) {
   const f = document.createElement('iframe'); f.title = 'Agent Wayz'; if (!first) f.className = 'next'; f.allow = 'microphone';
-  try { sessionStorage.setItem('wayz', JSON.stringify(now?.contentWindow.wayzState?.() || null)); } catch { /* the old one could not say */ }
+  if (!snapshot) try { sessionStorage.setItem('wayz', JSON.stringify(now?.contentWindow.wayzState?.() || null)); } catch { /* the old one could not say */ }
   const incoming = first && new URLSearchParams(location.search).get('incoming')==='1';
-  f.src = 'app.html' + (incoming?'?incoming=1':'') + location.hash; document.body.append(f);
+  f.src = 'app.html' + (snapshot?'?wayz_snapshot=1':incoming?'?incoming=1':'') + location.hash; document.body.append(f);
   const late = setTimeout(() => { if (!first) f.remove(); }, 9000);
   f.contentWindow.addEventListener('error', () => { f.broken = true; });
   addEventListener('message', function ready(e) {
